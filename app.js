@@ -69,6 +69,14 @@ function refreshInstallUI(){
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;refreshInstallUI()});
 addEventListener('appinstalled',()=>{installPrompt=null;refreshInstallUI();toast('Harborline Bank installed!')});
 if('serviceWorker' in navigator&&location.protocol.startsWith('http')){navigator.serviceWorker.register('./sw.js').catch(()=>{})}
+addEventListener('offline',()=>toast('You\'re offline. Some actions need an internet connection.'));
+addEventListener('online',()=>toast('Back online'));
+function errMsg(e,fallback='Something went wrong. Please try again.'){
+  if(!navigator.onLine)return 'You appear to be offline. Check your internet connection and try again.';
+  const m=(e&&e.message)?String(e.message):'';
+  if(/failed to fetch|networkerror|load failed|network request failed/i.test(m))return 'Could not reach Harborline servers. Check your connection and try again.';
+  return m||fallback;
+}
 function resetState(){
   S.user=null;S.uid=null;S.email='';S.phone4='0000';S.hide=false;S.showNums=false;S.cardTab='debit';S.flt='all';S.q='';S.prefill=null;
   S.a={};S.tx={chk:[],sav:[],cc:[],eur:[]};S.recips=[];S.sentToday=0;S.lim={ach:0,wire:0,intl:0};S.payto=[];S.payees=[];S.sched=[];S.alerts=[];
@@ -93,6 +101,7 @@ async function loadUserData(authUser){
     sb.from('travel_notices').select('*').eq('user_id',uid).order('date_from',{ascending:true}),
     sb.from('daily_limits').select('*').eq('user_id',uid).eq('limit_date',iso(T)).maybeSingle()
   ]);
+  if(profR.error||acctR.error)throw new Error((profR.error||acctR.error).message);
   const prof=profR.data||{};
   S.uid=uid;
   S.email=prof.email||u.email||'';
@@ -171,24 +180,40 @@ function toast(msg){
 }
 function confirmAction(title,question,btnLabel,fn,onBack){
   openSheet(`<div class="center"><div class="okmark" style="background:var(--brand-soft);color:var(--brand)">${ic('shield')}</div><h2 style="justify-content:center">${title}</h2><p class="hint" style="margin-top:8px;line-height:1.5">${question}</p></div>
+    <div id="cerr" class="err-box" role="alert" hidden></div>
     <div class="btns"><button class="btn ghost" id="cback">Go back</button><button class="btn" id="cyes">${btnLabel}</button></div>`);
   $('#cback').onclick=()=>{if(onBack)onBack();else closeSheet()};
   $('#cyes').onclick=async()=>{
-    const b=$('#cyes');b.disabled=true;b.textContent='Processing…';
-    try{await fn()}catch(e){b.disabled=false;b.textContent=btnLabel;toast(e.message||'Unable to complete request.')}
+    const b=$('#cyes'),ce=$('#cerr');
+    if(ce){ce.hidden=true;ce.innerHTML=''}
+    b.disabled=true;b.textContent='Processing…';
+    try{await fn()}catch(e){
+      b.disabled=false;b.textContent=btnLabel;
+      const msg=errMsg(e,'Unable to complete this transfer.');
+      if(ce){ce.innerHTML=`${ic('warn','sm')}<span>${esc(msg)}</span>`;ce.hidden=false}
+      else toast(msg);
+    }
   };
 }
 function review(title,rows,label,fn,note,confirmText){
   const showReview=()=>{
     openSheet(`${sh(title)}<dl class="kv">${rows.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${note?`<p class="note">${note}</p>`:''}
+      <div id="rerr" class="err-box" role="alert" hidden></div>
       <div class="btns"><button class="btn ghost" data-act="close">Edit</button><button class="btn" id="cfm">${confirmText?'Continue':label}</button></div>`);
     $('#cfm').onclick=async ()=>{
       if(confirmText){
         confirmAction('Confirm transfer',confirmText,label,fn,showReview);
         return;
       }
-      const b=$('#cfm');b.disabled=true;b.textContent='Processing…';
-      try{await fn()}catch(e){b.disabled=false;b.textContent=label;toast(e.message||'Unable to complete request.')}
+      const b=$('#cfm'),re=$('#rerr');
+      if(re){re.hidden=true;re.innerHTML=''}
+      b.disabled=true;b.textContent='Processing…';
+      try{await fn()}catch(e){
+        b.disabled=false;b.textContent=label;
+        const msg=errMsg(e,'Unable to complete request.');
+        if(re){re.innerHTML=`${ic('warn','sm')}<span>${esc(msg)}</span>`;re.hidden=false}
+        else toast(msg);
+      }
     };
   };
   showReview();
@@ -548,8 +573,9 @@ async function enter(authUser,keepSplash){
     if(!keepSplash)await fadeSplash();
   }catch(e){
     hideLoading();
-    showLogin();
-    toast('Could not load your accounts. Please try again.');
+    openSheet(`<div class="center"><div class="okmark" style="background:color-mix(in srgb,var(--bad) 15%,var(--surface));color:var(--bad)">${ic('warn')}</div><h2 style="justify-content:center">Connection problem</h2><p class="hint" style="margin-top:8px">${esc(errMsg(e,'We couldn\'t load your accounts right now.'))}</p></div>
+      <div class="btns"><button class="btn ghost" data-act="outNow">Sign out</button><button class="btn" id="retryLoad">Try again</button></div>`,true);
+    $('#retryLoad').onclick=()=>{closeSheet();enter(authUser)};
   }
 }
 async function signout(msg){
@@ -610,7 +636,13 @@ const ACT={
       <div class="btns"><button class="btn" data-act="close">Done</button></div>`);
   },
   done:()=>{closeSheet();render()},
-  hide:async()=>{S.hide=!S.hide;render();if(S.uid)await sb.from('profiles').update({hide_balances:S.hide,updated_at:new Date().toISOString()}).eq('id',S.uid)},
+  hide:async()=>{
+    const prev=S.hide;S.hide=!S.hide;render();
+    if(S.uid){
+      const {error}=await sb.from('profiles').update({hide_balances:S.hide,updated_at:new Date().toISOString()}).eq('id',S.uid);
+      if(error){S.hide=prev;render();toast(errMsg(error,'Could not update preference.'))}
+    }
+  },
   signout:()=>signout('You\'ve been signed out.'),
   outNow:()=>{signout()},
   stay:()=>{idleOpen=false;clearInterval(cd);closeSheet();bump()},
@@ -627,7 +659,13 @@ const ACT={
   },
   nums:()=>{S.showNums=!S.showNums;render()},
   flt:(d)=>{S.flt=d.a;drawTx($('#txl').dataset.acct)},
-  readAll:async()=>{S.alerts.forEach(a=>a.read=true);render();if(S.uid)await sb.from('alerts').update({is_read:true}).eq('user_id',S.uid).eq('is_read',false)},
+  readAll:async()=>{
+    const prev=S.alerts.map(a=>a.read);S.alerts.forEach(a=>a.read=true);render();
+    if(S.uid){
+      const {error}=await sb.from('alerts').update({is_read:true}).eq('user_id',S.uid).eq('is_read',false);
+      if(error){S.alerts.forEach((a,i)=>a.read=prev[i]);render();toast(errMsg(error,'Could not mark alerts as read.'))}
+    }
+  },
   ctab:d=>{S.cardTab=d.a;render()},
   tgl:async d=>{
     const c=S.cardState.debit;
@@ -643,15 +681,21 @@ const ACT={
   autopay:async()=>{
     if(S.cardState.autopay){
       S.cardState.autopay=false;render();
-      if(S.uid)await sb.from('cards').update({autopay:false}).eq('user_id',S.uid).eq('card_type','credit');
+      if(S.uid){
+        const {error}=await sb.from('cards').update({autopay:false}).eq('user_id',S.uid).eq('card_type','credit');
+        if(error){S.cardState.autopay=true;render();toast(errMsg(error,'Could not turn off autopay.'));return}
+      }
       toast('Autopay off');return;
     }
     openSheet(`${sh('Set up autopay')}<label class="f" for="ak">Pay each month</label><select id="ak" class="in"><option value="min">Minimum payment</option><option value="stmt">Statement balance</option></select><p class="note">Paid from Everyday Checking on the due date.</p><div class="btns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" data-act="autoOn">Turn on</button></div>`);
   },
   autoOn:async()=>{
-    const kind=$('#ak').value;
+    const kind=$('#ak').value,prevOn=S.cardState.autopay,prevKind=S.cardState.autoKind;
     S.cardState.autopay=true;S.cardState.autoKind=kind;closeSheet();render();
-    if(S.uid)await sb.from('cards').update({autopay:true,autopay_kind:kind}).eq('user_id',S.uid).eq('card_type','credit');
+    if(S.uid){
+      const {error}=await sb.from('cards').update({autopay:true,autopay_kind:kind}).eq('user_id',S.uid).eq('card_type','credit');
+      if(error){S.cardState.autopay=prevOn;S.cardState.autoKind=prevKind;render();toast(errMsg(error,'Could not enable autopay.'));return}
+    }
     toast('Autopay is on');
   },
   payCard:()=>{S.prefill={from:'chk',to:'cc'};location.hash='#transfer'},
@@ -669,8 +713,11 @@ const ACT={
     await insertAlert('Card replacement ordered','Debit card ••'+S.card.last4+' is locked. A new card arrives in 5 to 7 business days.');
     await loadUserData();closeSheet();render();toast('Card locked. Replacement ordered.')},
   pref:async d=>{
-    S.prefs[d.a]=!S.prefs[d.a];render();
-    if(S.uid)await sb.from('profiles').update({prefs:S.prefs,updated_at:new Date().toISOString()}).eq('id',S.uid);
+    const prev=S.prefs[d.a];S.prefs[d.a]=!prev;render();
+    if(S.uid){
+      const {error}=await sb.from('profiles').update({prefs:S.prefs,updated_at:new Date().toISOString()}).eq('id',S.uid);
+      if(error){S.prefs[d.a]=prev;render();toast(errMsg(error,'Could not save alert preference.'))}
+    }
   },
   chPw:()=>openSheet(`${sh('Change password')}<label class="f" for="o">Current password</label><input id="o" type="password" class="in" autocomplete="current-password"><label class="f" for="n">New password</label><input id="n" type="password" class="in" autocomplete="new-password"><label class="f" for="n2">Confirm new password</label><input id="n2" type="password" class="in" autocomplete="new-password"><p class="err" id="err" role="alert"></p><button class="btn" id="pwbtn" data-act="pwOk">Update password</button>`),
   pwOk:async()=>{const o=$('#o').value,n=$('#n').value,n2=$('#n2').value;
@@ -695,7 +742,8 @@ const ACT={
     openSheet(`${sh('Dispute a charge')}<p class="hint" style="text-align:left">${esc(t.desc)} · ${fm(Math.abs(t.amt))}</p><label class="f" for="rs">What happened?</label><select id="rs" class="in"><option>I don't recognize this charge</option><option>I was charged twice</option><option>Wrong amount</option><option>I cancelled but was still charged</option></select><div class="btns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" data-act="disputeOk">Submit</button></div>`)},
   disputeOk:async()=>{
     const c=code('DS'),rs=$('#rs')?$('#rs').value:'Dispute';
-    await sb.from('support_messages').insert({user_id:S.uid,kind:'dispute',topic:rs,body:(disputeTx?disputeTx.desc+' · '+fm(Math.abs(disputeTx.amt)):'Disputed charge'),case_ref:c,transaction_id:disputeTx?disputeTx.id:null});
+    const {error}=await sb.from('support_messages').insert({user_id:S.uid,kind:'dispute',topic:rs,body:(disputeTx?disputeTx.desc+' · '+fm(Math.abs(disputeTx.amt)):'Disputed charge'),case_ref:c,transaction_id:disputeTx?disputeTx.id:null});
+    if(error){toast(errMsg(error,'Could not submit dispute. Please try again.'));return}
     await insertAlert('Dispute opened','Case '+c+' is open. We\'ll update you within 10 business days.');
     await loadUserData();closeSheet();render();toast('Dispute opened · '+c)},
   stmtAcct:()=>drawStmt(),
