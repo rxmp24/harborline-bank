@@ -1,0 +1,26 @@
+{
+  "name": "Harborline Bank",
+  "short_name": "Harborline",
+  "description": "Mobile banking with checking, savings, cards, Euro accounts, transfers, bill pay, and mobile check deposit.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#063B49",
+  "theme_color": "#0A5E6E",
+  "categories": ["finance"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
