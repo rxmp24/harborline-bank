@@ -1,7 +1,9 @@
-const CACHE_NAME = 'harborline-shell-v1';
+const CACHE_NAME = 'harborline-shell-v2';
 const APP_SHELL = [
   './',
   './index.html',
+  './styles.css',
+  './app.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png'
@@ -31,18 +33,19 @@ self.addEventListener('fetch', (event) => {
   // Never cache Supabase API/Auth requests
   if (url.hostname.endsWith('.supabase.co')) return;
 
-  // Network-first for HTML navigations so app updates appear immediately
-  if (req.mode === 'navigate') {
+  // Network-first for HTML, CSS, and JS so updates appear immediately
+  if (req.mode === 'navigate' || url.pathname.endsWith('.js') || url.pathname.endsWith('.css')) {
     event.respondWith(
       fetch(req)
         .then((res) => {
           if (res.ok) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put('./index.html', copy));
+            const key = req.mode === 'navigate' ? './index.html' : req;
+            caches.open(CACHE_NAME).then((c) => c.put(key, copy));
           }
           return res;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(() => caches.match(req.mode === 'navigate' ? './index.html' : req))
     );
     return;
   }
