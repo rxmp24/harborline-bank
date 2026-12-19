@@ -169,13 +169,29 @@ function toast(msg){
   const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.textContent=msg;
   $('#layer').appendChild(t);setTimeout(()=>t.remove(),2800);
 }
-function review(title,rows,label,fn,note){
-  openSheet(`${sh(title)}<dl class="kv">${rows.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${note?`<p class="note">${note}</p>`:''}
-    <div class="btns"><button class="btn ghost" data-act="close">Edit</button><button class="btn" id="cfm">${label}</button></div>`);
-  $('#cfm').onclick=async ()=>{
-    const b=$('#cfm');b.disabled=true;b.textContent='Processing…';
-    try{await fn()}catch(e){b.disabled=false;b.textContent=label;toast(e.message||'Unable to complete request.')}
+function confirmAction(title,question,btnLabel,fn,onBack){
+  openSheet(`<div class="center"><div class="okmark" style="background:var(--brand-soft);color:var(--brand)">${ic('shield')}</div><h2 style="justify-content:center">${title}</h2><p class="hint" style="margin-top:8px;line-height:1.5">${question}</p></div>
+    <div class="btns"><button class="btn ghost" id="cback">Go back</button><button class="btn" id="cyes">${btnLabel}</button></div>`);
+  $('#cback').onclick=()=>{if(onBack)onBack();else closeSheet()};
+  $('#cyes').onclick=async()=>{
+    const b=$('#cyes');b.disabled=true;b.textContent='Processing…';
+    try{await fn()}catch(e){b.disabled=false;b.textContent=btnLabel;toast(e.message||'Unable to complete request.')}
   };
+}
+function review(title,rows,label,fn,note,confirmText){
+  const showReview=()=>{
+    openSheet(`${sh(title)}<dl class="kv">${rows.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${note?`<p class="note">${note}</p>`:''}
+      <div class="btns"><button class="btn ghost" data-act="close">Edit</button><button class="btn" id="cfm">${confirmText?'Continue':label}</button></div>`);
+    $('#cfm').onclick=async ()=>{
+      if(confirmText){
+        confirmAction('Confirm transfer',confirmText,label,fn,showReview);
+        return;
+      }
+      const b=$('#cfm');b.disabled=true;b.textContent='Processing…';
+      try{await fn()}catch(e){b.disabled=false;b.textContent=label;toast(e.message||'Unable to complete request.')}
+    };
+  };
+  showReview();
 }
 function success(title,msg,rows,ref){
   openSheet(`<div class="center"><div class="okmark">${ic('check')}</div><h2 style="justify-content:center">${title}</h2><p class="hint" style="margin-top:4px">${msg}</p></div>
@@ -718,7 +734,8 @@ const ACT={
     if(later&&(!d||fromIso(d)<=T))return setErr('Pick a date after today.');
     setErr('');
     const got=cross?conv(cu(F),cu(X),a):a;
-    review('Review transfer',[['From',esc(nm(F))],['To',esc(nm(X))],['You send',`<span class="num">${fa(F,a)}</span>`],...(cross?[['Exchange rate',`<span class="num">1 EUR = ${(cu(F)==='USD'?fxBuy():fxSell()).toFixed(4)} USD</span>`],['They receive',`<b class="num">${fa(X,got)}</b>`],['Fee',`<span class="num">${fa(F,0)}</span>`]]:[]),['When',later?dShort(fromIso(d))+' · '+rep:'Today'],...(memo?[['Memo',esc(memo)]]:[])],'Confirm transfer',async()=>{
+    const xferMsg=`Are you sure you want to ${later?'schedule a transfer of':cross?'convert':'transfer'} <b>${fa(F,a)}</b> from <b>${esc(F.name)}</b> to <b>${esc(X.name)}</b>${cross?' ('+fa(X,got)+')':''}?`;
+    review('Review transfer',[['From',esc(nm(F))],['To',esc(nm(X))],['You send',`<span class="num">${fa(F,a)}</span>`],...(cross?[['Exchange rate',`<span class="num">1 EUR = ${(cu(F)==='USD'?fxBuy():fxSell()).toFixed(4)} USD</span>`],['They receive',`<b class="num">${fa(X,got)}</b>`],['Fee',`<span class="num">${fa(F,0)}</span>`]]:[]),['When',later?dShort(fromIso(d))+' · '+rep:'Today'],...(memo?[['Memo',esc(memo)]]:[])],'Yes, confirm',async()=>{
       const ref=code('HL');
       if(later){
         const {error}=await sb.from('scheduled_payments').insert({user_id:S.uid,kind:'Transfer',title:F.name+' to '+X.name,amount:a,scheduled_date:d,repeat_interval:rep,from_account_code:f,to_account_code:t});
@@ -729,7 +746,7 @@ const ACT={
       }
       await loadUserData();
       success(later?'Transfer scheduled':cross?'Conversion complete':'Transfer complete',later?'We\'ll move it on '+dShort(fromIso(d))+'.':'Your money is already there.',[[cross?'You sent':'Amount',`<span class="num">${fa(F,a)}</span>`],...(cross?[['They receive',`<span class="num">${fa(X,got)}</span>`]]:[]),['To',esc(X.name)]],ref);
-    });
+    },'',xferMsg);
   },
   /* send */
   pickR:d=>pickR(d.a),
@@ -747,13 +764,13 @@ const ACT={
     if(a>S.a[f].avail)return setErr(`You only have ${fm(S.a[f].avail)} available in ${S.a[f].name}.`);
     if(S.sentToday+a>2500)return setErr(`That's over your daily limit. You can send ${fm(2500-S.sentToday)} more today.`);
     setErr('');
-    review('Review payment',[['To',esc(selR.name)],['Sent to',esc(selR.to)],['Amount',`<span class="num">${fm(a)}</span>`],['From',esc(nm(S.a[f]))],['Arrives',selR.enrolled?'Within minutes':'When they enroll (up to 14 days)'],...(memo?[['Note',esc(memo)]]:[])],'Send '+fm(a),async()=>{
+    review('Review payment',[['To',esc(selR.name)],['Sent to',esc(selR.to)],['Amount',`<span class="num">${fm(a)}</span>`],['From',esc(nm(S.a[f]))],['Arrives',selR.enrolled?'Within minutes':'When they enroll (up to 14 days)'],...(memo?[['Note',esc(memo)]]:[])],'Yes, send '+fm(a),async()=>{
       const ref=code('SD'),R=selR;
       const {error}=await sb.rpc('execute_p2p_send',{p_from_code:f,p_recipient_name:R.name,p_amount:a,p_memo:memo,p_ref:ref});
       if(error)throw new Error(error.message);
       await loadUserData();
       success('Payment sent',R.enrolled?esc(R.name)+' will get it within minutes.':esc(R.name)+' has 14 days to enroll and accept.',[['To',esc(R.name)],['Amount',`<span class="num">${fm(a)}</span>`]],ref);
-    });
+    },'',`Are you sure you want to send <b>${fm(a)}</b> to <b>${esc(selR.name)}</b>? Payments cannot be reversed once sent.`);
   },
   /* bills */
   newPayee:()=>openSheet(`${sh('Add a payee')}<label class="f" for="pn">Company or person</label><input id="pn" class="in" maxlength="40"><label class="f" for="pa">Account number</label><input id="pa" class="in" inputmode="numeric" maxlength="17"><p class="err" id="err" role="alert"></p><button class="btn" data-act="savePayee">Add payee</button>`),
@@ -773,14 +790,14 @@ const ACT={
     if(a>S.a[f].avail)return setErr(`You only have ${fm(S.a[f].avail)} available in ${S.a[f].name}.`);
     if(!dt||fromIso(dt)<addBiz(T,2))return setErr('Pick a date at least 2 business days from today.');
     const late=p.due&&fromIso(dt)>p.due;
-    review('Review bill payment',[['Payee',esc(p.name)],['Amount',`<span class="num">${fm(a)}</span>`],['From',esc(nm(S.a[f]))],['Arrives',dLong(fromIso(dt))]],'Schedule payment',async()=>{
+    review('Review bill payment',[['Payee',esc(p.name)],['Amount',`<span class="num">${fm(a)}</span>`],['From',esc(nm(S.a[f]))],['Arrives',dLong(fromIso(dt))]],'Yes, schedule',async()=>{
       const ref=code('BP');
       const {error}=await sb.from('scheduled_payments').insert({user_id:S.uid,kind:'Bill',title:p.name,amount:a,scheduled_date:dt,repeat_interval:'Once',payee_id:p.id,from_account_code:f});
       if(error)throw new Error(error.message);
       await insertAlert('Bill payment scheduled',fm(a)+' to '+p.name+' arrives '+dShort(fromIso(dt))+'.');
       await loadUserData();
       success('Payment scheduled','We\'ll send it so it arrives on '+dShort(fromIso(dt))+'.',[['Payee',esc(p.name)],['Amount',`<span class="num">${fm(a)}</span>`]],ref);
-    },late?'This payment arrives after the due date. A late fee may apply.':'');
+    },late?'This payment arrives after the due date. A late fee may apply.':'',`Are you sure you want to schedule a <b>${fm(a)}</b> payment to <b>${esc(p.name)}</b>?`);
   },
   /* deposit */
   pickImg:d=>{imgSide=d.a;$('#file').click()},
@@ -1058,7 +1075,10 @@ function reviewSend(kind){
     title='Review bank transfer';
     rows=[['To',esc(name)],['Bank',esc(gv('w-bank'))],['Account',esc(gv('w-atype'))+' ••••'+esc(last4)],['Amount',`<span class="num">${fm(Q.a)}</span>`],['Fee',`<span class="num">${Q.fee?fm(Q.fee):'Free'}</span>`],['From',esc(nm(Q.F))],['Arrives',esc(Q.arr)]];
   }
-  review(title,rows,'Send money',()=>finishSend(kind,Q,f,name,last4),'Wires and international transfers can\'t be cancelled once sent.');
+  const sendAmt=kind==='wireintl'?fc$(Q.cur,Q.a):fm(Q.a);
+  const totalAmt=fc$(fcur,Q.total);
+  const cfmMsg=`Are you sure you want to send <b>${sendAmt}</b>${Q.fee>0?' (total <b>'+totalAmt+'</b> including fees)':''} to <b>${esc(name)}</b>?`;
+  review(title,rows,'Yes, send money',()=>finishSend(kind,Q,f,name,last4),'Wires and international transfers can\'t be cancelled once sent.',cfmMsg);
 }
 async function finishSend(kind,Q,f,name,last4){
   const ref=kind==='wireintl'?uetr():code(kind==='ach'?'AC':'WR');
