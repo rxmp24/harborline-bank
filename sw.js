@@ -1,4 +1,4 @@
-const CACHE_NAME = 'harborline-shell-v3';
+const CACHE_NAME = 'harborline-shell-v4';
 const APP_SHELL = [
   './',
   './index.html',

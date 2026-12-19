@@ -18,7 +18,6 @@ const code=(p)=>p+Math.random().toString(36).slice(2,10).toUpperCase();
 const fm=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD'});
 const money=n=>S.hide?'$••••••':fm(n);
 const moneyA=(a,n)=>S.hide?(cu(a)==='EUR'?'€••••••':'$••••••'):fa(a,n);
-const verifyOtp=v=>/^\d{6}$/.test(v);
 const SUPABASE_URL='https://ssoidrfqygryqoeibcuz.supabase.co';
 const SUPABASE_KEY='sb_publishable_dhcgJPdhRXxEFn7tZtbS9Q_yY-y3SAT';
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
@@ -33,13 +32,13 @@ const CAT={groceries:'Groceries',dining:'Dining',transport:'Travel & rides',shop
 const HUE={groceries:150,dining:24,transport:210,shopping:275,bills:45,income:165,transfer:195,fuel:5,subs:330,cash:95,home:35,wire:205,fee:20};
 
 /* ---------- application state (backed by Supabase) ---------- */
-const defaultPrefs=()=>({bio:true,lowbal:true,lowAmt:100,large:true,largeAmt:500,paper:false});
+const defaultPrefs=()=>({lowbal:true,lowAmt:100,large:true,largeAmt:500,paper:false});
 const S={
   user:null,uid:null,email:'',phone4:'0000',hide:false,showNums:false,cardTab:'debit',flt:'all',q:'',prefill:null,
   a:{},tx:{chk:[],sav:[],cc:[],eur:[]},recips:[],sentToday:0,lim:{ach:0,wire:0,intl:0},payto:[],payees:[],sched:[],alerts:[],
   cardState:{debit:{locked:false,online:true,intl:false,tap:true,replaced:false},autopay:false,autoKind:'min'},
   travel:[],prefs:defaultPrefs(),has:{chk:0,sav:0,cc:0},card:{last4:'0000',exp:'--/--'},ccCard:{last4:'0000',exp:'--/--'},
-  fresh:true,since:T.getFullYear(),failed:0,lockUntil:0,introDone:false,pending2fa:null,sessionAt:null
+  fresh:true,since:T.getFullYear(),failed:0,lockUntil:0,introDone:false,sessionAt:null
 };
 try{if(localStorage.getItem('hl-intro')==='1'||localStorage.getItem('hl-has-account')==='1'||localStorage.getItem('hl-user'))S.introDone=true}catch(e){}
 function markHasAccount(){S.introDone=true;try{localStorage.setItem('hl-intro','1');localStorage.setItem('hl-has-account','1')}catch(e){}}
@@ -75,7 +74,7 @@ function resetState(){
   S.a={};S.tx={chk:[],sav:[],cc:[],eur:[]};S.recips=[];S.sentToday=0;S.lim={ach:0,wire:0,intl:0};S.payto=[];S.payees=[];S.sched=[];S.alerts=[];
   S.cardState={debit:{locked:false,online:true,intl:false,tap:true,replaced:false},autopay:false,autoKind:'min'};
   S.travel=[];S.prefs=defaultPrefs();S.has={chk:0,sav:0,cc:0};S.card={last4:'0000',exp:'--/--'};S.ccCard={last4:'0000',exp:'--/--'};
-  S.fresh=true;S.since=T.getFullYear();S.pending2fa=null;S.sessionAt=null;
+  S.fresh=true;S.since=T.getFullYear();S.sessionAt=null;
 }
 async function loadUserData(authUser){
   const u=authUser||(await sb.auth.getUser()).data.user;
@@ -403,7 +402,6 @@ Screens.security=()=>{
   const row=(k,t,s)=>`<div class="setrow"><span class="t"><b>${t}</b><small class="wrap">${s}</small></span><button class="sw" role="switch" aria-checked="${p[k]}" aria-label="${t}" data-act="pref" data-a="${k}"></button></div>`;
   return{title:'Alerts & security',parent:'more',tab:'more',html:`
   <div class="sec" style="margin-top:6px"><h2>Sign-in</h2><div class="card">
-    ${row('bio','Face ID sign-in','Skip the password on this device')}
     <button class="item" data-act="chPw"><span class="t"><b>Change password</b><small>Use 8+ characters with a number</small></span>${ic('chev','chev sm')}</button></div></div>
   <div class="sec"><h2>Alerts</h2><div class="card">
     ${row('lowbal','Low balance','Alert when Checking falls below '+fm(p.lowAmt))}${row('large','Large purchases','Alert for any transaction over '+fm(p.largeAmt))}${row('paper','Paperless statements','View statements in the app only')}</div></div>
@@ -485,19 +483,10 @@ $('#track').addEventListener('scroll',()=>{const t=$('#track'),i=Math.round(t.sc
 addEventListener('resize',()=>{if(!$('#intro').hidden){const t=$('#track');t.scrollLeft=ii*t.clientWidth}});
 
 /* ---------- login ---------- */
-function showLogin(step){
+function showLogin(){
   if(!booting)hideLoading();
   $('#shell').hidden=true;$('#intro').hidden=true;$('#enroll').hidden=true;const L=$('#login');L.hidden=false;
   const top=`<div class="lg-top g"><div class="brandmark"><span class="logo">${ic('brand')}</span>Harborline</div><h1>Bank from anywhere, safely.</h1><p>Checking, savings, cards, and global transfers in one place.</p></div>`;
-  if(step==='2fa'){
-    L.innerHTML=`${top}<div class="lg-card g"><h2>Verify it's you</h2><p class="hint" style="text-align:left;margin-top:6px">We sent a 6-digit code to the phone ending in ${esc(S.phone4||'0000')}.</p>
-      <form id="tf"><label class="f" for="code">Security code</label><input id="code" class="in num" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" style="letter-spacing:.4em;font-size:20px;text-align:center">
-      <label class="chk"><input type="checkbox" id="rd"> Remember this device for 30 days</label><p class="err" id="err" role="alert"></p><button class="btn" type="submit">Verify and sign in</button></form>
-      <div class="links"><button data-act="resend">Resend code</button><button data-act="toLogin">Back</button></div></div>`;
-    $('#tf').addEventListener('submit',async e=>{e.preventDefault();
-      if(verifyOtp($('#code').value.trim())){await enter(S.pending2fa)}else{setErr('Enter the 6-digit security code.')}});
-    return;
-  }
   let remembered='';try{remembered=localStorage.getItem('hl-user')||''}catch(e){}
   L.innerHTML=`${top}<div class="lg-card g"><h2>Sign in</h2>
     <form id="lf" autocomplete="on"><label class="f" for="u">Username or email</label><input id="u" class="in" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(remembered)}">
@@ -523,10 +512,7 @@ function showLogin(step){
       S.failed=0;
       markHasAccount();
       try{$('#rm').checked?localStorage.setItem('hl-user',u):localStorage.removeItem('hl-user')}catch(ex){}
-      const {data:prof}=await sb.from('profiles').select('phone_last4').eq('id',data.user.id).maybeSingle();
-      S.phone4=(prof&&prof.phone_last4)||'0000';
-      S.pending2fa=data.user;
-      showLogin('2fa');
+      await enter(data.user);
     }catch(err){
       btn.disabled=false;btn.textContent='Sign in';
       if(/confirm/i.test(err.message)){setErr(err.message);return}
@@ -541,7 +527,6 @@ async function enter(authUser,keepSplash){
     const ok=await loadUserData(authUser);
     if(!ok){if(!keepSplash)hideLoading();showLogin();return}
     markHasAccount();
-    S.pending2fa=null;
     if(location.hash!=='#home')location.hash='#home';
     render();
     if(!keepSplash)await fadeSplash();
@@ -614,8 +599,6 @@ const ACT={
   outNow:()=>{signout()},
   stay:()=>{idleOpen=false;clearInterval(cd);closeSheet();bump()},
   showPw:(d,el)=>{const p=$('#p');p.type=p.type==='password'?'text':'password';el.innerHTML=ic(p.type==='password'?'eye':'eyeoff','sm')},
-  toLogin:async()=>{if(S.pending2fa){try{await sb.auth.signOut()}catch(e){}S.pending2fa=null}showLogin()},
-  resend:()=>toast('A new security code has been sent.'),
   forgot:()=>{openSheet(`${sh('Reset password')}<p class="hint" style="text-align:left">Enter your username or email and we'll send a reset link.</p><label class="f" for="fu">Username or email</label><input id="fu" class="in" autocapitalize="none"><p class="err" id="err"></p><button class="btn" id="fbtn" data-act="doForgot">Send reset link</button>`)},
   doForgot:async()=>{
     const u=$('#fu').value.trim();if(!u){setErr('Enter your username or email.');return}
@@ -887,8 +870,7 @@ Screens.sendmoney=()=>({title:'Send money',parent:'move',tab:'move',html:`
     <div><dt>Harborline Send</dt><dd class="num">${fm(Math.max(0,2500-S.sentToday))} left</dd></div>
     <div><dt>Bank transfer (ACH)</dt><dd class="num">${fm(Math.max(0,LIM.ach-S.lim.ach))} left</dd></div>
     <div><dt>Domestic wire</dt><dd class="num">${fm(Math.max(0,LIM.wire-S.lim.wire))} left</dd></div>
-    <div><dt>International</dt><dd class="num">${fm(Math.max(0,LIM.intl-S.lim.intl))} left</dd></div></dl></div></div>
-  <p class="note">Wires and international transfers ask for a security code before they send.</p>`});
+    <div><dt>International</dt><dd class="num">${fm(Math.max(0,LIM.intl-S.lim.intl))} left</dd></div></dl></div></div>`});
 
 /* ----- ACH ----- */
 Screens.ach=()=>({title:'Bank transfer',parent:'sendmoney',tab:'move',after:()=>{bindAmt();wChg()},html:`<div id="wf" data-kind="ach">
@@ -1020,21 +1002,6 @@ document.addEventListener('change',e=>{
   wChg();
 });
 
-/* ----- step-up code ----- */
-function stepUp(onOk){
-  openSheet(`${sh('Confirm it\'s you')}<p class="hint" style="text-align:left">For your security, enter the 6-digit code we sent to the phone ending in ${esc(S.phone4||'0000')}.</p>
-    <label class="f" for="suc">Security code</label><input id="suc" class="in num" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" style="letter-spacing:.4em;font-size:20px;text-align:center">
-    <p class="err" id="err" role="alert"></p>
-    <div class="btns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" id="suok">Send money</button></div>`);
-  const go=async()=>{
-    if(verifyOtp($('#suc').value.trim())){
-      const b=$('#suok');b.disabled=true;b.textContent='Sending…';
-      try{await onOk()}catch(e){b.disabled=false;b.textContent='Send money';setErr(e.message||'Transfer failed. Please try again.')}
-    }else setErr('Enter the 6-digit security code.');
-  };
-  $('#suok').onclick=go;$('#suc').addEventListener('keydown',e=>{if(e.key==='Enter')go()});
-}
-
 /* ----- validate + review ----- */
 function vCommon(){
   if(!gv('w-name')||!nameOk(gv('w-name')))return 'Enter the recipient\'s full name.';
@@ -1091,7 +1058,7 @@ function reviewSend(kind){
     title='Review bank transfer';
     rows=[['To',esc(name)],['Bank',esc(gv('w-bank'))],['Account',esc(gv('w-atype'))+' ••••'+esc(last4)],['Amount',`<span class="num">${fm(Q.a)}</span>`],['Fee',`<span class="num">${Q.fee?fm(Q.fee):'Free'}</span>`],['From',esc(nm(Q.F))],['Arrives',esc(Q.arr)]];
   }
-  review(title,rows,'Continue',()=>stepUp(()=>finishSend(kind,Q,f,name,last4)),'Wires and international transfers can\'t be cancelled once sent.');
+  review(title,rows,'Send money',()=>finishSend(kind,Q,f,name,last4),'Wires and international transfers can\'t be cancelled once sent.');
 }
 async function finishSend(kind,Q,f,name,last4){
   const ref=kind==='wireintl'?uetr():code(kind==='ach'?'AC':'WR');
@@ -1135,7 +1102,7 @@ Object.assign(ACT,{
 
 /* ---------- enrollment: open an account ---------- */
 const STATES='AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split(' ');
-const SN=['products','about','contact','work','fund','agree','review','result','creds','verify','done'];
+const SN=['products','about','contact','work','fund','agree','review','result','creds','done'];
 let E=null;
 const dig=s=>String(s||'').replace(/\D/g,'');
 const norm=s=>String(s||'').toLowerCase().replace(/\s+/g,' ').trim();
@@ -1179,7 +1146,7 @@ const F={
   ssn:{id:'ssn',l:'Social Security number',t:'ssn',fmt:'ssn',mode:'numeric',ml:11,v:ssnOk,hint:'Required by federal law to verify your identity.'},
   cit:{id:'cit',l:'Citizenship status',t:'select',o:OPT([['','Select'],['us','U.S. citizen'],['pr','Permanent resident (green card)'],['other','Other non-U.S. citizen']]),hint:'Non-citizens may be asked for extra documents.'},
   email:{id:'email',l:'Email address',t:'email',auto:'email',mode:'email',v:v=>/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v)||'Enter a valid email address, like name@example.com.'},
-  phone:{id:'phone',l:'Mobile phone',t:'tel',fmt:'tel',mode:'tel',auto:'tel-national',ml:14,v:v=>{const d=dig(v);return(d.length===10&&!/^[01]/.test(d))||'Enter a 10-digit U.S. mobile number.'},hint:'We\'ll text you a security code.'},
+  phone:{id:'phone',l:'Mobile phone',t:'tel',fmt:'tel',mode:'tel',auto:'tel-national',ml:14,v:v=>{const d=dig(v);return(d.length===10&&!/^[01]/.test(d))||'Enter a 10-digit U.S. mobile number.'},hint:'Used for account notices and support.'},
   street:{id:'street',l:'Home street address',auto:'address-line1',ml:60,v:streetV},
   apt:{id:'apt',l:'Apt, suite or unit (optional)',opt:1,auto:'address-line2',ml:20},
   city:{id:'city',l:'City',auto:'address-level2',ml:40,v:cityV},
@@ -1214,9 +1181,7 @@ const F={
     if(!/^[A-Za-z0-9._]{6,20}$/.test(v))return 'Use 6 to 20 letters, numbers, periods or underscores.';
     return true},hint:'Letters, numbers, periods and underscores.'},
   pw:{id:'pw',l:'Create a password',t:'password',auto:'new-password',ml:64,v:v=>pwRules(v).every(r=>r[1])||'Your password needs to meet all the rules below.'},
-  pw2:{id:'pw2',l:'Confirm password',t:'password',auto:'new-password',ml:64,v:v=>v===val('pw')||'The passwords don\'t match.'},
-  bio:{id:'bio',t:'check',opt:1,l:'Turn on Face ID sign-in on this device'},
-  code:{id:'code',l:'6-digit code',fmt:'dig6',mode:'numeric',auto:'one-time-code',ml:6,v:v=>verifyOtp(v)||'Enter the 6-digit verification code.'}
+  pw2:{id:'pw2',l:'Confirm password',t:'password',auto:'new-password',ml:64,v:v=>v===val('pw')||'The passwords don\'t match.'}
 };
 const LAY={
   products:[['elig']],
@@ -1225,8 +1190,7 @@ const LAY={
   work:[['emp'],['employer'],['occ'],['income'],['idType'],['idNum'],['idState'],['idExp']],
   fund:[['dep'],['depTo'],['xBank'],['xRout'],['xAcct'],['xType']],
   agree:[['a1'],['a2'],['a3'],['a4'],['mk'],['sig']],
-  creds:[['user'],['pw'],['pw2'],['bio']],
-  verify:[['code']]
+  creds:[['user'],['pw'],['pw2']]
 };
 const STEP_F={};Object.keys(LAY).forEach(k=>STEP_F[k]=LAY[k].flat());
 
@@ -1279,7 +1243,7 @@ EN.products=()=>({title:'Open an account',h:'What would you like to open?',lead:
   html:`${[['chk','Everyday Checking','No monthly fee. Debit card, mobile deposit, bill pay and Harborline Send.'],['sav','High-Yield Savings','3.85% APY. No minimum balance and no monthly fee.']].map(([k,t,s])=>`<button class="prod" data-act="enProd" data-a="${k}" aria-pressed="${!!E.prod[k]}"><span class="pk">${ic('check','sm')}</span><span class="t"><b>${t}</b><small class="wrap">${s}</small></span></button>`).join('')}
   <p class="ferr" id="e-prod" role="alert"></p>${fieldHtml(F.elig)}`});
 EN.about=()=>({title:'Open an account',h:'Tell us about you',lead:'Enter your name exactly as it appears on your government ID.',html:rowsHtml('about')});
-EN.contact=()=>({title:'Open an account',h:'How can we reach you?',lead:'We use this for security codes and account notices.',html:rowsHtml('contact')});
+EN.contact=()=>({title:'Open an account',h:'How can we reach you?',lead:'We use this for account notices and support.',html:rowsHtml('contact')});
 EN.work=()=>({title:'Open an account',h:'Employment and ID',lead:'Banks must verify your identity. Have your ID handy.',html:rowsHtml('work')});
 EN.fund=()=>({title:'Open an account',h:'Fund your account',lead:'Optional. Move money in from an account at another bank.',html:rowsHtml('fund')});
 EN.agree=()=>({title:'Open an account',h:'Review and agree',lead:'Please read each item before you check the box.',
@@ -1306,24 +1270,21 @@ EN.result=()=>{
       ${E.prod.chk?`<div class="banner">${ic('card','sm')}<span>Your debit card ending ${E.acct.card.last4} arrives in 5 to 7 business days. You can lock it any time in the app.</span></div>`:''}
       <p class="note">Next, create your online banking login.</p>`};
 };
-EN.creds=()=>({title:'Online banking',h:'Create your online login',lead:'You\'ll use this to sign in to the app.',btn:'Continue',
-  html:`${fieldHtml(F.user)}${fieldHtml(F.pw)}<ul class="rules" id="rules">${pwRules('').map(r=>`<li>${r[0]}</li>`).join('')}</ul>${fieldHtml(F.pw2)}${fieldHtml(F.bio)}`,after:rules});
-EN.verify=()=>({title:'Online banking',h:'Verify your phone',lead:`We texted a 6-digit code to ${esc(E.d.phone)}.`,btn:'Verify and finish',
-  html:`${fieldHtml(F.code)}<button class="replay" style="text-align:left;margin-left:0" data-act="enResend">Send a new code</button>`,
-  after:()=>{if(!E.sent){E.sent=true;toast('Verification code sent.')}}});
+EN.creds=()=>({title:'Online banking',h:'Create your online login',lead:'You\'ll use this to sign in to the app.',btn:'Create account',
+  html:`${fieldHtml(F.user)}${fieldHtml(F.pw)}<ul class="rules" id="rules">${pwRules('').map(r=>`<li>${r[0]}</li>`).join('')}</ul>${fieldHtml(F.pw2)}<p class="ferr" id="e-creds" role="alert"></p>`,after:rules});
 EN.done=()=>({title:'Welcome',h:'You\'re all set',lead:E.needsEmailConfirm?'Check your email to confirm your account.':'Your Harborline login is ready.',btn:E.needsEmailConfirm?'Go to sign in':'Go to my accounts',
-  html:`<div class="okmark" style="margin:18px 0 6px">${ic('check')}</div><div class="card pc" style="margin-top:12px"><dl class="kv" style="margin:0"><div><dt>Username</dt><dd>${esc(E.d.user)}</dd></div><div><dt>Accounts</dt><dd>${[E.prod.chk&&'Checking',E.prod.sav&&'Savings'].filter(Boolean).join(' and ')}</dd></div><div><dt>Face ID sign-in</dt><dd>${E.d.bio?'On':'Off'}</dd></div></dl></div><p class="note">${E.needsEmailConfirm?'We sent a verification link to '+esc(E.d.email)+'. Confirm your email, then sign in with your username and password.':'Your online banking profile is ready. You can manage your accounts and preferences at any time.'}</p>`});
+  html:`<div class="okmark" style="margin:18px 0 6px">${ic('check')}</div><div class="card pc" style="margin-top:12px"><dl class="kv" style="margin:0"><div><dt>Username</dt><dd>${esc(E.d.user)}</dd></div><div><dt>Accounts</dt><dd>${[E.prod.chk&&'Checking',E.prod.sav&&'Savings'].filter(Boolean).join(' and ')}</dd></div></dl></div><p class="note">${E.needsEmailConfirm?'We sent a verification link to '+esc(E.d.email)+'. Confirm your email, then sign in with your username and password.':'Your online banking profile is ready. You can manage your accounts and preferences at any time.'}</p>`});
 
 function renderEnroll(){
   const k=SN[E.step];let R;
   E.rendering=true;
   try{R=EN[k]();$('#enB').innerHTML=`<h2>${R.h}</h2>${R.lead?`<p class="lead">${R.lead}</p>`:''}${R.html}`}finally{E.rendering=false}
-  const n=E.step<=6?E.step+1:E.step===7?7:E.step;
+  const n=E.step<=6?E.step+1:E.step===7?7:8;
   $('#enT').textContent=R.title;
-  $('#enS').textContent=k==='done'?'Complete':`Step ${n} of 9`;
-  $('#enP').style.width=(k==='done'?100:n/9*100)+'%';
+  $('#enS').textContent=k==='done'?'Complete':`Step ${n} of 8`;
+  $('#enP').style.width=(k==='done'?100:n/8*100)+'%';
   $('.en-foot').hidden=!!R.nofoot;$('#enN').textContent=R.btn||'Continue';
-  $('#enBk').style.visibility=[7,8,10].includes(E.step)?'hidden':'visible';
+  $('#enBk').style.visibility=[7,8,9].includes(E.step)?'hidden':'visible';
   $('#enB').scrollTop=0;
   refreshCond();
   if(R.after)R.after();
@@ -1331,7 +1292,7 @@ function renderEnroll(){
 function showEnroll(){
   ['#intro','#login','#shell'].forEach(s=>$(s).hidden=true);
   $('#enroll').hidden=false;
-  E={step:0,d:{mailSame:true,bio:true,depTo:'chk'},prod:{chk:true,sav:false},timers:[],ck:[0,0,0]};
+  E={step:0,d:{mailSame:true,depTo:'chk'},prod:{chk:true,sav:false},timers:[],ck:[0,0,0]};
   renderEnroll();
 }
 function leaveEnroll(){if(E)E.timers.forEach(clearTimeout);E=null;$('#enroll').hidden=true;showLogin()}
@@ -1370,7 +1331,6 @@ async function completeEnrollment(){
       opening_deposit:dep,
       opening_deposit_to:into,
       opening_deposit_bank:d.xBank||'',
-      bio:!!d.bio,
       address:{street:d.street,apt:d.apt||'',city:d.city,state:d.state,zip:d.zip,mailSame:!!d.mailSame,mStreet:d.mStreet||'',mCity:d.mCity||'',mState:d.mState||'',mZip:d.mZip||''},
       employment:{status:d.emp,employer:d.employer||'',occupation:d.occ||'',income:d.income},
       kyc:{dob:d.dob,citizenship:d.cit,ssn_last4:d.ssnLast4||'',id_type:d.idType,id_last4:String(d.idNum||'').slice(-4),id_state:d.idState||'',id_exp:d.idExp}
@@ -1385,10 +1345,10 @@ async function completeEnrollment(){
     }else{
       E.authUser=null;E.needsEmailConfirm=true;
     }
-    E.step=10;renderEnroll();
+    E.step=9;renderEnroll();
   }catch(err){
-    if(btn){btn.disabled=false;btn.textContent='Verify and finish'}
-    const e=$('#e-code');if(e)e.textContent=err.message||'Unable to create your account. Please try again.';
+    if(btn){btn.disabled=false;btn.textContent='Create account'}
+    const e=$('#e-creds');if(e)e.textContent=err.message||'Unable to create your account. Please try again.';
   }
 }
 async function finishEnroll(){
@@ -1409,10 +1369,9 @@ Object.assign(ACT,{
   enProd:d=>{E.prod[d.a]=!E.prod[d.a];$$('.prod').forEach(b=>b.setAttribute('aria-pressed',!!E.prod[b.dataset.a]));const e=$('#e-prod');if(e)e.textContent=''},
   eye:(d,el)=>{const i=$('#'+d.a);i.type=i.type==='password'?'text':'password';el.innerHTML=ic(i.type==='password'?'eye':'eyeoff','sm')},
   doc:d=>{const x=DOCS[d.a];openSheet(`${sh(x[0])}<p class="hint" style="text-align:left">${x[1]}</p><p class="note">Summary of key account terms and disclosures.</p><div class="btns"><button class="btn" data-act="close">Close</button></div>`)},
-  enResend:()=>toast('A new verification code has been sent.'),
   enBack:()=>{
     if(E.step===0){ACT.enExit();return}
-    if([7,8,10].includes(E.step))return;
+    if([7,8,9].includes(E.step))return;
     saveStep();E.ret=false;E.step--;renderEnroll();
   },
   enEdit:d=>{saveStep();E.ret=true;E.step=+d.a;renderEnroll()},
@@ -1429,15 +1388,15 @@ Object.assign(ACT,{
     if(k==='creds'){
       const btn=$('#enN');if(btn){btn.disabled=true;btn.textContent='Checking…'}
       const {data:avail,error}=await sb.rpc('is_username_available',{p_username:E.d.user});
-      if(btn){btn.disabled=false;btn.textContent='Continue'}
       if(!error&&avail===false){
+        if(btn){btn.disabled=false;btn.textContent='Create account'}
         const el=$('#f-user'),e=$('#e-user');
         if(e)e.textContent='That username is taken. Try another.';
         if(el){el.setAttribute('aria-invalid','true');el.focus()}
         return;
       }
+      await completeEnrollment();return;
     }
-    if(k==='verify'){await completeEnrollment();return}
     if(k==='review'){E.step=7;E.ck=[1,0,0];E.started=false;renderEnroll();return}
     if(E.ret&&E.step<6){E.ret=false;E.step=6;renderEnroll();return}
     E.step++;renderEnroll();
@@ -1453,7 +1412,6 @@ document.addEventListener('input',e=>{
     else if(f==='money'){v=v.replace(/[^\d.]/g,'');const p=v.split('.');v=p[0]+(p.length>1?'.'+p.slice(1).join('').slice(0,2):'')}
     else if(f==='dig9')v=dig(v).slice(0,9);
     else if(f==='digs')v=dig(v).slice(0,17);
-    else if(f==='dig6')v=dig(v).slice(0,6);
     if(v!==t.value)t.value=v;
   }
   if(E&&!$('#enroll').hidden){const m=t.id&&t.id.startsWith('f-')&&$('#e-'+t.id.slice(2));if(m){m.textContent='';t.removeAttribute('aria-invalid')}refreshCond();if(t.id==='f-pw'||t.id==='f-user')rules()}
