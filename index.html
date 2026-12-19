@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 /* Layout concept: one phone-width column (max 440px, centered on wide screens): top bar, scrolling content, bottom tab bar. Review and confirm steps open as bottom sheets. */
 :root{
@@ -515,7 +516,9 @@ const fm=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD'});
 const money=n=>S.hide?'$••••••':fm(n);
 const moneyA=(a,n)=>S.hide?(cu(a)==='EUR'?'€••••••':'$••••••'):fa(a,n);
 const verifyOtp=v=>/^\d{6}$/.test(v);
-const USERS={};
+const SUPABASE_URL='https://ssoidrfqygryqoeibcuz.supabase.co';
+const SUPABASE_KEY='sb_publishable_dhcgJPdhRXxEFn7tZtbS9Q_yY-y3SAT';
+const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const cu=a=>(a&&a.cur)||'USD';
 const fe=n=>n.toLocaleString('en-US',{style:'currency',currency:'EUR'});
 const fa=(a,n)=>cu(a)==='EUR'?fe(n):fm(n);
@@ -526,53 +529,96 @@ const eurAcct=(n,bal=0)=>({id:'eur',kind:'Euro account',name:'Euro Account',cur:
 const CAT={groceries:'Groceries',dining:'Dining',transport:'Travel & rides',shopping:'Shopping',bills:'Bills & utilities',income:'Income',transfer:'Transfer',fuel:'Gas',subs:'Subscriptions',cash:'Cash',wire:'Transfers out',fee:'Fees',home:'Housing'};
 const HUE={groceries:150,dining:24,transport:210,shopping:275,bills:45,income:165,transfer:195,fuel:5,subs:330,cash:95,home:35,wire:205,fee:20};
 
-/* ---------- application state ---------- */
-let nid=1;
-const mk=(acct,d,desc,cat,amt,pending)=>({id:nid++,acct,date:dAgo(d),desc,cat,amt,pending:!!pending});
+/* ---------- application state (backed by Supabase) ---------- */
+const defaultPrefs=()=>({bio:true,lowbal:true,lowAmt:100,large:true,largeAmt:500,paper:false});
 const S={
-  user:null,hide:false,showNums:false,cardTab:'debit',flt:'all',q:'',prefill:null,
-  a:{
-    chk:{id:'chk',kind:'Checking',name:'Everyday Checking',last4:'4821',bal:4358.98,avail:4286.37,acct:'8830014821',routing:'123456780'},
-    sav:{id:'sav',kind:'Savings',name:'High-Yield Savings',last4:'7305',bal:12840.55,avail:12840.55,acct:'8830017305',routing:'123456780',apy:'3.85'},
-    cc:{id:'cc',kind:'Credit card',name:'Rewards Card',last4:'1193',bal:842.19,avail:5157.81,limit:6000,min:35,due:addDays(T,22)},
-    eur:eurAcct('016620',2140)
-  },
-  tx:{
-    chk:[mk('chk',0,"Trader Joe's #552",'groceries',-54.21,1),mk('chk',0,'Uber trip','transport',-18.40,1),mk('chk',1,'Starbucks 09144','dining',-6.85),
-      mk('chk',2,'Netflix','subs',-15.49),mk('chk',3,'Shell 5543','fuel',-41.07),mk('chk',3,'Harborline Send from Marcus T.','transfer',60),
-      mk('chk',4,'Payroll · Northwind Labs','income',2310.44),mk('chk',5,'Skyline Fiber','bills',-79.99),mk('chk',6,'Whole Foods Market','groceries',-112.36),
-      mk('chk',7,'Target 1203','shopping',-67.18),mk('chk',9,'Pacific Power','bills',-104.72),mk('chk',10,'Chipotle 2290','dining',-12.64),
-      mk('chk',12,'ATM withdrawal','cash',-80),mk('chk',14,'Payroll · Northwind Labs','income',2310.44),mk('chk',15,'Spotify','subs',-11.99),
-      mk('chk',17,'Maple Court Apartments','home',-1450),mk('chk',17,'CVS Pharmacy','shopping',-23.47),mk('chk',19,'Transfer to High-Yield Savings','transfer',-500)],
-    sav:[mk('sav',2,'Interest paid','income',38.12),mk('sav',19,'Transfer from Everyday Checking','transfer',500),mk('sav',33,'Interest paid','income',36.80),mk('sav',48,'Transfer from Everyday Checking','transfer',400)],
-    cc:[mk('cc',1,'Amazon','shopping',-64.88),mk('cc',3,'Delta Air Lines','transport',-312.40),mk('cc',6,'Chevron','fuel',-48.22),mk('cc',8,'DoorDash','dining',-34.15),
-      mk('cc',12,'Apple Services','subs',-9.99),mk('cc',16,'Payment, thank you','transfer',600),mk('cc',20,'Best Buy','shopping',-389)],
-    eur:[mk('eur',2,'Café Einstein Berlin','dining',-14.80),mk('eur',5,'Incoming SEPA from Lena Fischer','income',300),mk('eur',9,'Deutsche Bahn','transport',-46.90),mk('eur',13,'Converted from US dollars','transfer',1000),mk('eur',21,'Incoming SEPA from Lena Fischer','income',900)]
-  },
-  recips:[{id:'r1',name:'Marcus T.',to:'marcus.t@email.com',enrolled:true},{id:'r2',name:'Priya N.',to:'(206) 555-0178',enrolled:true},{id:'r3',name:'Dana Okafor',to:'dana.o@email.com',enrolled:false}],
-  sentToday:150,
-  lim:{ach:0,wire:0,intl:0},
-  payto:[{id:'p1',type:'intl',key:'lena fischer3000',name:'Lena Fischer',bank:'Commerzbank',f:{'w-country':'DE','w-name':'Lena Fischer','w-street':'Torstraße 12','w-city':'Berlin','w-post':'10119','w-bank':'Commerzbank','w-bic':'COBADEFFXXX','w-acct':'DE89 3704 0044 0532 0130 00'}}],
-  payees:[{id:'pp',name:'Pacific Power',cat:'Electric',ebill:96.40,due:addDays(T,12)},{id:'sf',name:'Skyline Fiber',cat:'Internet',ebill:79.99,due:addDays(T,6)},
-    {id:'mc',name:'Maple Court Apartments',cat:'Rent',ebill:1450,due:addDays(T,14)},{id:'ww',name:'Westlake Water',cat:'Water',ebill:null,due:null}],
-  sched:[],
-  alerts:[{id:1,t:dAgo(0),title:'New sign-in detected',body:'Your account was accessed from Chrome on a new device. If this was not you, change your password.',read:false},
-    {id:2,t:dAgo(1),title:'Card payment due soon',body:'Your Rewards Card minimum payment of $35.00 is due '+dShort(addDays(T,22))+'.',read:false},
-    {id:3,t:dAgo(4),title:'Paycheck deposited',body:'$2,310.44 from Northwind Labs was added to Everyday Checking.',read:true},
-    {id:4,t:dAgo(30),title:'Welcome to Harborline',body:'Your Harborline Bank accounts are active and ready to use.',read:true}],
+  user:null,uid:null,email:'',phone4:'0000',hide:false,showNums:false,cardTab:'debit',flt:'all',q:'',prefill:null,
+  a:{},tx:{chk:[],sav:[],cc:[],eur:[]},recips:[],sentToday:0,lim:{ach:0,wire:0,intl:0},payto:[],payees:[],sched:[],alerts:[],
   cardState:{debit:{locked:false,online:true,intl:false,tap:true,replaced:false},autopay:false,autoKind:'min'},
-  travel:[],
-  prefs:{bio:true,lowbal:true,lowAmt:100,large:true,largeAmt:500,paper:false},
-  has:{chk:1,sav:1,cc:1},card:{last4:'8842',exp:'12/29'},fresh:false,since:2019,
-  key:'alex.rivera',cur:'alex.rivera',failed:0,lockUntil:0,introDone:false
+  travel:[],prefs:defaultPrefs(),has:{chk:0,sav:0,cc:0},card:{last4:'0000',exp:'--/--'},ccCard:{last4:'0000',exp:'--/--'},
+  fresh:true,since:T.getFullYear(),failed:0,lockUntil:0,introDone:false,pending2fa:null,sessionAt:null
 };
-const DK=['a','tx','recips','payees','sched','sentToday','lim','payto','alerts','cardState','travel','has','card','fresh','since'];
-const grab=()=>Object.fromEntries(DK.map(k=>[k,S[k]]));
-USERS['alex.rivera']={name:'Alex Rivera',first:'Alex',pw:'Harborline!2026',phone:'0147',data:grab()};
+try{if(localStorage.getItem('hl-intro')==='1')S.introDone=true}catch(e){}
+function resetState(){
+  S.user=null;S.uid=null;S.email='';S.phone4='0000';S.hide=false;S.showNums=false;S.cardTab='debit';S.flt='all';S.q='';S.prefill=null;
+  S.a={};S.tx={chk:[],sav:[],cc:[],eur:[]};S.recips=[];S.sentToday=0;S.lim={ach:0,wire:0,intl:0};S.payto=[];S.payees=[];S.sched=[];S.alerts=[];
+  S.cardState={debit:{locked:false,online:true,intl:false,tap:true,replaced:false},autopay:false,autoKind:'min'};
+  S.travel=[];S.prefs=defaultPrefs();S.has={chk:0,sav:0,cc:0};S.card={last4:'0000',exp:'--/--'};S.ccCard={last4:'0000',exp:'--/--'};
+  S.fresh=true;S.since=T.getFullYear();S.pending2fa=null;S.sessionAt=null;
+}
+async function loadUserData(authUser){
+  const u=authUser||(await sb.auth.getUser()).data.user;
+  if(!u)return false;
+  const uid=u.id;
+  const [profR,acctR,txR,cardR,recR,wireR,payR,schedR,alR,trvR,limR]=await Promise.all([
+    sb.from('profiles').select('*').eq('id',uid).maybeSingle(),
+    sb.from('accounts').select('*').eq('user_id',uid),
+    sb.from('transactions').select('*').eq('user_id',uid).order('tx_date',{ascending:false}).order('id',{ascending:false}).limit(300),
+    sb.from('cards').select('*').eq('user_id',uid),
+    sb.from('recipients').select('*').eq('user_id',uid).order('created_at',{ascending:true}),
+    sb.from('wire_recipients').select('*').eq('user_id',uid).order('created_at',{ascending:true}),
+    sb.from('payees').select('*').eq('user_id',uid).order('created_at',{ascending:true}),
+    sb.from('scheduled_payments').select('*').eq('user_id',uid).eq('status','scheduled').order('scheduled_date',{ascending:true}),
+    sb.from('alerts').select('*').eq('user_id',uid).order('created_at',{ascending:false}).limit(100),
+    sb.from('travel_notices').select('*').eq('user_id',uid).order('date_from',{ascending:true}),
+    sb.from('daily_limits').select('*').eq('user_id',uid).eq('limit_date',iso(T)).maybeSingle()
+  ]);
+  const prof=profR.data||{};
+  S.uid=uid;
+  S.email=prof.email||u.email||'';
+  S.phone4=prof.phone_last4||'0000';
+  S.user={name:prof.full_name||u.user_metadata?.full_name||'Customer',first:prof.first_name||u.user_metadata?.first_name||'Customer',username:prof.username||u.user_metadata?.username||''};
+  S.hide=!!prof.hide_balances;
+  S.prefs={...defaultPrefs(),...(prof.prefs||{})};
+  S.since=prof.member_since||T.getFullYear();
+  S.sessionAt=S.sessionAt||new Date();
+  S.a={};
+  (acctR.data||[]).forEach(r=>{
+    S.a[r.code]={
+      id:r.code,dbId:r.id,kind:r.kind,name:r.name,cur:r.currency,last4:r.last4,
+      bal:Number(r.balance),avail:Number(r.available_balance),acct:r.account_number,
+      routing:r.routing_number||undefined,iban:r.iban||undefined,bic:r.bic||undefined,
+      apy:r.apy||undefined,limit:r.credit_limit!=null?Number(r.credit_limit):undefined,
+      min:r.min_payment!=null?Number(r.min_payment):undefined,due:r.due_date?fromIso(r.due_date):undefined
+    };
+  });
+  S.tx={chk:[],sav:[],cc:[],eur:[]};
+  (txR.data||[]).forEach(r=>{
+    if(!S.tx[r.account_code])S.tx[r.account_code]=[];
+    S.tx[r.account_code].push({id:r.id,acct:r.account_code,date:new Date(r.tx_date),desc:r.description,cat:r.category,amt:Number(r.amount),pending:!!r.pending,ref:r.reference||''});
+  });
+  S.has={chk:S.a.chk?1:0,sav:S.a.sav?1:0,cc:S.a.cc?1:0};
+  const deb=(cardR.data||[]).find(c=>c.card_type==='debit');
+  const cre=(cardR.data||[]).find(c=>c.card_type==='credit');
+  S.card=deb?{dbId:deb.id,last4:deb.last4,exp:deb.exp}:{last4:'0000',exp:'--/--'};
+  S.ccCard=cre?{dbId:cre.id,last4:cre.last4,exp:cre.exp}:{last4:(S.a.cc&&S.a.cc.last4)||'0000',exp:'--/--'};
+  S.cardState={
+    debit:deb?{locked:!!deb.locked,online:!!deb.online_enabled,intl:!!deb.intl_enabled,tap:!!deb.tap_enabled,replaced:!!deb.replaced}:{locked:false,online:true,intl:false,tap:true,replaced:false},
+    autopay:cre?!!cre.autopay:false,
+    autoKind:(cre&&cre.autopay_kind)||'min'
+  };
+  S.recips=(recR.data||[]).map(r=>({id:r.id,name:r.name,to:r.contact,enrolled:!!r.enrolled}));
+  S.payto=(wireR.data||[]).map(r=>({id:r.id,type:r.transfer_type,key:r.dedupe_key,name:r.name,bank:r.bank_name||'',f:r.fields||{}}));
+  S.sched=(schedR.data||[]).map(s=>({id:s.id,kind:s.kind,title:s.title,amt:Number(s.amount),date:fromIso(s.scheduled_date),repeat:s.repeat_interval,payeeId:s.payee_id}));
+  S.payees=(payR.data||[]).map(p=>{
+    const hit=S.sched.find(s=>s.payeeId===p.id);
+    return{id:p.id,name:p.name,cat:p.category,ebill:p.ebill_amount!=null?Number(p.ebill_amount):null,due:p.due_date?fromIso(p.due_date):null,scheduled:!!hit,sid:hit?hit.id:null};
+  });
+  S.alerts=(alR.data||[]).map(a=>({id:a.id,t:new Date(a.created_at),title:a.title,body:a.body,read:!!a.is_read}));
+  S.travel=(trvR.data||[]).map(t=>({id:t.id,dest:t.destination,range:t.range_label}));
+  const lm=limR.data;
+  S.sentToday=lm?Number(lm.send_used):0;
+  S.lim=lm?{ach:Number(lm.ach_used),wire:Number(lm.wire_used),intl:Number(lm.intl_used)}:{ach:0,wire:0,intl:0};
+  const created=prof.created_at?new Date(prof.created_at):new Date();
+  S.fresh=(created.getFullYear()===T.getFullYear()&&created.getMonth()===T.getMonth());
+  return true;
+}
+async function insertAlert(title,body){
+  if(!S.uid)return;
+  await sb.from('alerts').insert({user_id:S.uid,title,body,is_read:false});
+}
 const own=ids=>ids.filter(i=>S.a[i]);
 const allTx=()=>Object.values(S.tx).flat().sort((x,y)=>y.date-x.date||y.id-x.id);
-const addTx=(acct,o)=>{const t={id:nid++,acct,date:o.date||new Date(T),pending:!!o.pending,desc:o.desc,cat:o.cat,amt:o.amt};S.tx[acct].unshift(t);return t};
-const addAlert=(title,body)=>S.alerts.unshift({id:Date.now()+Math.random(),t:new Date(),title,body,read:false});
 const unread=()=>S.alerts.filter(a=>!a.read).length;
 const nm=a=>`${a.name} ••${a.last4}`;
 
@@ -596,7 +642,10 @@ function toast(msg){
 function review(title,rows,label,fn,note){
   openSheet(`${sh(title)}<dl class="kv">${rows.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${note?`<p class="note">${note}</p>`:''}
     <div class="btns"><button class="btn ghost" data-act="close">Edit</button><button class="btn" id="cfm">${label}</button></div>`);
-  $('#cfm').onclick=()=>{const b=$('#cfm');b.disabled=true;b.textContent='Processing…';setTimeout(fn,700)};
+  $('#cfm').onclick=async ()=>{
+    const b=$('#cfm');b.disabled=true;b.textContent='Processing…';
+    try{await fn()}catch(e){b.disabled=false;b.textContent=label;toast(e.message||'Unable to complete request.')}
+  };
 }
 function success(title,msg,rows,ref){
   openSheet(`<div class="center"><div class="okmark">${ic('check')}</div><h2 style="justify-content:center">${title}</h2><p class="hint" style="margin-top:4px">${msg}</p></div>
@@ -609,17 +658,10 @@ const setErr=m=>{const e=$('#err');if(e)e.textContent=m||''};
 const opts=(ids,sel)=>own(ids).map(i=>{const a=S.a[i];return `<option value="${i}" ${i===sel?'selected':''}>${esc(nm(a))} · ${a.id==='cc'?'owes '+fm(a.bal):fa(a,a.avail)}</option>`}).join('');
 
 /* ---------- money movement ---------- */
-function applyTransfer(f,t){return (a,got=a)=>{
-  const F=S.a[f],X=S.a[t];
-  F.bal=r2(F.bal-a);F.avail=r2(F.avail-a);
-  if(t==='cc'){X.bal=r2(X.bal-a);X.avail=r2(X.avail+a);addTx('cc',{desc:'Payment, thank you',cat:'transfer',amt:a})}
-  else{X.bal=r2(X.bal+got);X.avail=r2(X.avail+got);addTx(t,{desc:cu(F)!==cu(X)?(cu(X)==='EUR'?'Converted from US dollars':'Converted from euros'):'Transfer from '+F.name,cat:'transfer',amt:got})}
-  addTx(f,{desc:(t==='cc'?'Payment to ':cu(F)!==cu(X)?'Converted to ':'Transfer to ')+X.name,cat:'transfer',amt:-a});
-}}
 const upcoming=()=>{
   const out=S.sched.map(s=>({date:s.date,title:s.title,sub:s.kind+' · '+s.repeat,amt:s.amt,go:'move'}));
   S.payees.forEach(p=>{if(p.ebill&&!p.scheduled)out.push({date:p.due,title:p.name+' due',sub:'eBill',amt:p.ebill,go:'bills'})});
-  if(S.a.cc)out.push({date:S.a.cc.due,title:'Rewards Card payment due',sub:'Minimum payment',amt:S.a.cc.min,go:'cards'});
+  if(S.a.cc&&S.a.cc.due)out.push({date:S.a.cc.due,title:'Rewards Card payment due',sub:'Minimum payment',amt:S.a.cc.min||0,go:'cards'});
   return out.filter(x=>x.date>=T).sort((x,y)=>x.date-y.date);
 };
 function spend(){
@@ -705,7 +747,7 @@ Screens.acct=id=>{
 function drawTx(id){
   const el=$('#txl');if(!el)return;
   const q=S.q.toLowerCase();
-  const l=S.tx[id].filter(t=>(!q||t.desc.toLowerCase().includes(q)||CAT[t.cat].toLowerCase().includes(q))&&(S.flt==='all'||(S.flt==='in'&&t.amt>0)||(S.flt==='out'&&t.amt<0)||(S.flt==='pend'&&t.pending)))
+  const l=(S.tx[id]||[]).filter(t=>(!q||t.desc.toLowerCase().includes(q)||CAT[t.cat].toLowerCase().includes(q))&&(S.flt==='all'||(S.flt==='in'&&t.amt>0)||(S.flt==='out'&&t.amt<0)||(S.flt==='pend'&&t.pending)))
     .sort((x,y)=>y.date-x.date||y.id-x.id);
   el.innerHTML=groupTx(l);
   $$('.seg [data-act=flt]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.a===S.flt));
@@ -802,7 +844,7 @@ Screens.cards=()=>{
       <div class="item"><span class="t"><b>Limits</b><small>$600 ATM · $5,000 purchases per day</small></span></div>
       <button class="item" data-act="lost"><span class="t"><b style="color:var(--bad)">Report lost or stolen</b><small>Locks this card and orders a new one</small></span>${ic('chev','chev sm')}</button></div>`;
   const cre=!cc?'':`<div class="pcard cc"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font:700 16px var(--display)">Harborline</span><span class="tapi">REWARDS ${ic('tap')}</span></div>
-    <div><div class="chip2"></div></div><div><div class="pn num">•••• •••• •••• 1193</div><div class="row2" style="margin-top:8px"><span>${CN}</span><span class="num">03/30</span></div></div></div>
+    <div><div class="chip2"></div></div><div><div class="pn num">•••• •••• •••• ${S.ccCard.last4}</div><div class="row2" style="margin-top:8px"><span>${CN}</span><span class="num">${S.ccCard.exp}</span></div></div></div>
     <div class="acct-head" style="margin-top:14px"><small>Balance owed</small><div class="big num" style="font-size:30px">${money(cc.bal)}</div>
       <div class="meter"><i style="width:${cc.bal/cc.limit*100}%"></i></div>
       <div class="mini num"><div><b>${money(cc.avail)}</b>Available credit</div><div><b>${fm(cc.min)}</b>Minimum due</div><div><b>${dShort(cc.due)}</b>Due date</div></div>
@@ -834,9 +876,7 @@ Screens.security=()=>{
   <div class="sec"><h2>Alerts</h2><div class="card">
     ${row('lowbal','Low balance','Alert when Checking falls below '+fm(p.lowAmt))}${row('large','Large purchases','Alert for any transaction over '+fm(p.largeAmt))}${row('paper','Paperless statements','View statements in the app only')}</div></div>
   <div class="sec"><h2>Signed-in devices</h2><div class="card">
-    <div class="item"><span class="t"><b>This device</b><small>Browser · Seattle, WA · now</small></span><span class="status">Active</span></div>
-    <div class="item"><span class="t"><b>iPhone 15</b><small>Seattle, WA · 2 days ago</small></span></div>
-    <div class="item"><span class="t"><b>MacBook · Chrome</b><small>Portland, OR · 9 days ago</small></span></div></div></div>
+    <div class="item"><span class="t"><b>This browser</b><small>Active session · ${S.sessionAt?dShort(S.sessionAt):'now'}</small></span><span class="status">Active</span></div></div></div>
   <p class="note">For your safety you're signed out after 3 minutes of inactivity.</p>`};
 };
 
@@ -906,7 +946,7 @@ function showIntro(){
   const I=$('#intro');if(!I.hidden)return;
   I.hidden=false;$('#track').scrollLeft=0;introSet(0);
 }
-function endIntro(){S.introDone=true;$('#intro').hidden=true;showLogin()}
+function endIntro(){S.introDone=true;try{localStorage.setItem('hl-intro','1')}catch(e){}$('#intro').hidden=true;showLogin()}
 $('#track').addEventListener('scroll',()=>{const t=$('#track'),i=Math.round(t.scrollLeft/t.clientWidth);if(i!==ii&&i>=0&&i<NSL)introSet(i)},{passive:true});
 addEventListener('resize',()=>{if(!$('#intro').hidden){const t=$('#track');t.scrollLeft=ii*t.clientWidth}});
 
@@ -915,48 +955,61 @@ function showLogin(step){
   $('#shell').hidden=true;$('#intro').hidden=true;$('#enroll').hidden=true;const L=$('#login');L.hidden=false;
   const top=`<div class="lg-top g"><div class="brandmark"><span class="logo">${ic('brand')}</span>Harborline</div><h1>Bank from anywhere, safely.</h1><p>Checking, savings, cards, and global transfers in one place.</p></div>`;
   if(step==='2fa'){
-    L.innerHTML=`${top}<div class="lg-card g"><h2>Verify it's you</h2><p class="hint" style="text-align:left;margin-top:6px">We sent a 6-digit code to the phone ending in ${esc(USERS[S.key].phone)}.</p>
+    L.innerHTML=`${top}<div class="lg-card g"><h2>Verify it's you</h2><p class="hint" style="text-align:left;margin-top:6px">We sent a 6-digit code to the phone ending in ${esc(S.phone4||'0000')}.</p>
       <form id="tf"><label class="f" for="code">Security code</label><input id="code" class="in num" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" style="letter-spacing:.4em;font-size:20px;text-align:center">
       <label class="chk"><input type="checkbox" id="rd"> Remember this device for 30 days</label><p class="err" id="err" role="alert"></p><button class="btn" type="submit">Verify and sign in</button></form>
       <div class="links"><button data-act="resend">Resend code</button><button data-act="toLogin">Back</button></div></div>`;
-    $('#tf').addEventListener('submit',e=>{e.preventDefault();
-      if(verifyOtp($('#code').value.trim())){enter()}else{setErr('Enter the 6-digit security code.')}});
+    $('#tf').addEventListener('submit',async e=>{e.preventDefault();
+      if(verifyOtp($('#code').value.trim())){await enter(S.pending2fa)}else{setErr('Enter the 6-digit security code.')}});
     return;
   }
   let remembered='';try{remembered=localStorage.getItem('hl-user')||''}catch(e){}
   L.innerHTML=`${top}<div class="lg-card g"><h2>Sign in</h2>
-    <form id="lf" autocomplete="on"><label class="f" for="u">Username</label><input id="u" class="in" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(remembered)}">
+    <form id="lf" autocomplete="on"><label class="f" for="u">Username or email</label><input id="u" class="in" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(remembered)}">
     <label class="f" for="p">Password</label><div class="pw"><input id="p" class="in" type="password" autocomplete="current-password"><button type="button" data-act="showPw" aria-label="Show password">${ic('eye','sm')}</button></div>
     <label class="chk"><input type="checkbox" id="rm" ${remembered?'checked':''}> Remember my username</label>
-    <p class="err" id="err" role="alert"></p><button class="btn" type="submit">Sign in</button></form>
-    ${S.prefs.bio?`<button class="btn ghost" style="margin-top:10px" data-act="bio">${ic('face','sm')} Sign in with Face ID</button>`:''}
+    <p class="err" id="err" role="alert"></p><button class="btn" id="lbtn" type="submit">Sign in</button></form>
     <div class="links"><button data-act="forgot">Forgot password?</button><button data-act="enroll">Enroll</button></div>
     <button class="replay" data-act="replay">Watch the intro again</button></div>`;
-  $('#lf').addEventListener('submit',e=>{e.preventDefault();
+  $('#lf').addEventListener('submit',async e=>{e.preventDefault();
     const now=Date.now();
     if(now<S.lockUntil){setErr(`Too many attempts. Try again in ${Math.ceil((S.lockUntil-now)/1000)} seconds.`);return}
     const u=$('#u').value.trim().toLowerCase(),p=$('#p').value;
     if(!u||!p){setErr('Enter your username and password.');return}
-    const U=Object.hasOwn(USERS,u)?USERS[u]:null;
-    if(U&&p===U.pw){
-      S.key=u;
-      S.failed=0;try{$('#rm').checked?localStorage.setItem('hl-user',u):localStorage.removeItem('hl-user')}catch(e){}
+    const btn=$('#lbtn');btn.disabled=true;btn.textContent='Signing in…';setErr('');
+    try{
+      const {data:email,error:rpcErr}=await sb.rpc('resolve_login_email',{p_identifier:u});
+      if(rpcErr||!email)throw new Error('Username or password is incorrect.');
+      const {data,error}=await sb.auth.signInWithPassword({email,password:p});
+      if(error){
+        if(/confirm/i.test(error.message))throw new Error('Please confirm your email address from the link we sent before signing in.');
+        throw new Error('Username or password is incorrect.');
+      }
+      S.failed=0;
+      try{$('#rm').checked?localStorage.setItem('hl-user',u):localStorage.removeItem('hl-user')}catch(ex){}
+      const {data:prof}=await sb.from('profiles').select('phone_last4').eq('id',data.user.id).maybeSingle();
+      S.phone4=(prof&&prof.phone_last4)||'0000';
+      S.pending2fa=data.user;
       showLogin('2fa');
-    }else{
+    }catch(err){
+      btn.disabled=false;btn.textContent='Sign in';
+      if(/confirm/i.test(err.message)){setErr(err.message);return}
       S.failed++;
       if(S.failed>=3){S.lockUntil=Date.now()+20000;S.failed=0;setErr('Too many attempts. Sign-in is paused for 20 seconds.')}
       else setErr(`Username or password is incorrect. ${3-S.failed} ${3-S.failed===1?'try':'tries'} left.`);
     }});
 }
-function enter(){
-  const U=USERS[S.key];
-  if(S.cur!==S.key){USERS[S.cur].data=grab();DK.forEach(k=>S[k]=U.data[k]);S.cur=S.key;S.cardTab='debit'}
-  S.user={name:U.name,first:U.first};
+async function enter(authUser){
+  const ok=await loadUserData(authUser);
+  if(!ok){showLogin();return}
+  S.pending2fa=null;
   if(location.hash!=='#home')location.hash='#home';
   render();
 }
-function signout(msg){
-  S.user=null;idleOpen=false;closeSheet();clearTimeout(idleT);clearInterval(cd);
+async function signout(msg){
+  idleOpen=false;closeSheet();clearTimeout(idleT);clearInterval(cd);
+  try{await sb.auth.signOut()}catch(e){}
+  resetState();
   history.replaceState(null,'',location.pathname+location.search);
   showLogin();if(msg)toast(msg);
 }
@@ -973,6 +1026,7 @@ function warn(){
 ['pointerdown','keydown','scroll'].forEach(ev=>addEventListener(ev,()=>{if(!idleOpen)bump()},{passive:true,capture:true}));
 
 /* ---------- actions ---------- */
+let disputeTx=null;
 const ACT={
   close:()=>{if(!idleOpen)closeSheet()},
   inNext:()=>{ii<NSL-1?introGo(ii+1):endIntro()},
@@ -980,61 +1034,118 @@ const ACT={
   skipIntro:()=>endIntro(),
   replay:()=>{$('#login').hidden=true;showIntro()},
   done:()=>{closeSheet();render()},
-  hide:()=>{S.hide=!S.hide;render()},
+  hide:async()=>{S.hide=!S.hide;render();if(S.uid)await sb.from('profiles').update({hide_balances:S.hide,updated_at:new Date().toISOString()}).eq('id',S.uid)},
   signout:()=>signout('You\'ve been signed out.'),
   outNow:()=>{signout()},
   stay:()=>{idleOpen=false;clearInterval(cd);closeSheet();bump()},
   showPw:(d,el)=>{const p=$('#p');p.type=p.type==='password'?'text':'password';el.innerHTML=ic(p.type==='password'?'eye':'eyeoff','sm')},
-  toLogin:()=>showLogin(),
+  toLogin:async()=>{if(S.pending2fa){try{await sb.auth.signOut()}catch(e){}S.pending2fa=null}showLogin()},
   resend:()=>toast('A new security code has been sent.'),
-  bio:()=>{openSheet(`<div class="center"><div class="okmark" style="background:var(--brand-soft);color:var(--brand)">${ic('face')}</div><h2 style="justify-content:center">Scanning…</h2><p class="hint">Look at your device</p></div>`,true);setTimeout(()=>{closeSheet();enter()},1100)},
-  forgot:()=>{openSheet(`${sh('Reset password')}<p class="hint" style="text-align:left">Enter your username and we'll send a reset link.</p><label class="f" for="fu">Username</label><input id="fu" class="in" autocapitalize="none"><p class="err" id="err"></p><button class="btn" data-act="doForgot">Send reset link</button>`)},
-  doForgot:()=>{if(!$('#fu').value.trim()){setErr('Enter your username.');return}closeSheet();toast('If an account matches that username, a password reset link has been sent.')},
+  forgot:()=>{openSheet(`${sh('Reset password')}<p class="hint" style="text-align:left">Enter your username or email and we'll send a reset link.</p><label class="f" for="fu">Username or email</label><input id="fu" class="in" autocapitalize="none"><p class="err" id="err"></p><button class="btn" id="fbtn" data-act="doForgot">Send reset link</button>`)},
+  doForgot:async()=>{
+    const u=$('#fu').value.trim();if(!u){setErr('Enter your username or email.');return}
+    const b=$('#fbtn');if(b){b.disabled=true;b.textContent='Sending…'}
+    try{
+      const {data:email}=await sb.rpc('resolve_login_email',{p_identifier:u});
+      if(email)await sb.auth.resetPasswordForEmail(email);
+    }catch(e){}
+    closeSheet();toast('If an account matches, a password reset link has been sent.');
+  },
   nums:()=>{S.showNums=!S.showNums;render()},
   flt:(d)=>{S.flt=d.a;drawTx($('#txl').dataset.acct)},
-  readAll:()=>{S.alerts.forEach(a=>a.read=true);render()},
+  readAll:async()=>{S.alerts.forEach(a=>a.read=true);render();if(S.uid)await sb.from('alerts').update({is_read:true}).eq('user_id',S.uid).eq('is_read',false)},
   ctab:d=>{S.cardTab=d.a;render()},
-  tgl:d=>{const c=S.cardState.debit;if(c.replaced&&d.a==='locked'){toast('Your card is locked until the replacement arrives.');return}c[d.a]=!c[d.a];render();toast(d.a==='locked'?(c.locked?'Card locked':'Card unlocked'):'Updated')},
-  autopay:()=>{
-    if(S.cardState.autopay){S.cardState.autopay=false;render();toast('Autopay off');return}
+  tgl:async d=>{
+    const c=S.cardState.debit;
+    if(c.replaced&&d.a==='locked'){toast('Your card is locked until the replacement arrives.');return}
+    c[d.a]=!c[d.a];render();
+    const col={locked:'locked',online:'online_enabled',intl:'intl_enabled',tap:'tap_enabled'}[d.a];
+    if(S.uid&&col){
+      const {error}=await sb.from('cards').update({[col]:c[d.a]}).eq('user_id',S.uid).eq('card_type','debit');
+      if(error){c[d.a]=!c[d.a];render();toast('Could not update card setting.');return}
+    }
+    toast(d.a==='locked'?(c.locked?'Card locked':'Card unlocked'):'Updated');
+  },
+  autopay:async()=>{
+    if(S.cardState.autopay){
+      S.cardState.autopay=false;render();
+      if(S.uid)await sb.from('cards').update({autopay:false}).eq('user_id',S.uid).eq('card_type','credit');
+      toast('Autopay off');return;
+    }
     openSheet(`${sh('Set up autopay')}<label class="f" for="ak">Pay each month</label><select id="ak" class="in"><option value="min">Minimum payment</option><option value="stmt">Statement balance</option></select><p class="note">Paid from Everyday Checking on the due date.</p><div class="btns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" data-act="autoOn">Turn on</button></div>`);
   },
-  autoOn:()=>{S.cardState.autopay=true;S.cardState.autoKind=$('#ak').value;closeSheet();render();toast('Autopay is on')},
+  autoOn:async()=>{
+    const kind=$('#ak').value;
+    S.cardState.autopay=true;S.cardState.autoKind=kind;closeSheet();render();
+    if(S.uid)await sb.from('cards').update({autopay:true,autopay_kind:kind}).eq('user_id',S.uid).eq('card_type','credit');
+    toast('Autopay is on');
+  },
   payCard:()=>{S.prefill={from:'chk',to:'cc'};location.hash='#transfer'},
   travel:()=>openSheet(`${sh('Travel notice')}<label class="f" for="td">Destination</label><input id="td" class="in" maxlength="40" placeholder="Lisbon, Portugal"><label class="f" for="t1">From</label><input id="t1" type="date" class="in" min="${iso(T)}" value="${iso(T)}"><label class="f" for="t2">To</label><input id="t2" type="date" class="in" min="${iso(T)}" value="${iso(addDays(T,7))}"><p class="err" id="err" role="alert"></p><button class="btn" data-act="saveTravel">Save notice</button>`),
-  saveTravel:()=>{const d=$('#td').value.trim(),a=$('#t1').value,b=$('#t2').value;
+  saveTravel:async()=>{const d=$('#td').value.trim(),a=$('#t1').value,b=$('#t2').value;
     if(!d){setErr('Enter where you are going.');return}if(!a||!b||b<a){setErr('The end date must be on or after the start date.');return}
-    S.travel.push({dest:d,range:dShort(fromIso(a))+' – '+dShort(fromIso(b))});closeSheet();render();toast('Travel notice saved')},
+    const range=dShort(fromIso(a))+' – '+dShort(fromIso(b));
+    const {error}=await sb.from('travel_notices').insert({user_id:S.uid,destination:d,date_from:a,date_to:b,range_label:range});
+    if(error){setErr(error.message);return}
+    await loadUserData();closeSheet();render();toast('Travel notice saved')},
   lost:()=>openSheet(`${sh('Report lost or stolen')}<p class="hint" style="text-align:left">We'll lock debit card ••${S.card.last4} right away and order a replacement. It arrives in 5 to 7 business days.</p><div class="btns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn danger" data-act="lostOk">Lock and replace</button></div>`),
-  lostOk:()=>{const c=S.cardState.debit;c.locked=true;c.replaced=true;addAlert('Card replacement ordered','Debit card ••'+S.card.last4+' is locked. A new card arrives in 5 to 7 business days.');closeSheet();render();toast('Card locked. Replacement ordered.')},
-  pref:d=>{S.prefs[d.a]=!S.prefs[d.a];render()},
-  chPw:()=>openSheet(`${sh('Change password')}<label class="f" for="o">Current password</label><input id="o" type="password" class="in" autocomplete="current-password"><label class="f" for="n">New password</label><input id="n" type="password" class="in" autocomplete="new-password"><label class="f" for="n2">Confirm new password</label><input id="n2" type="password" class="in" autocomplete="new-password"><p class="err" id="err" role="alert"></p><button class="btn" data-act="pwOk">Update password</button>`),
-  pwOk:()=>{const o=$('#o').value,n=$('#n').value,n2=$('#n2').value;
-    if(o!==USERS[S.key].pw){setErr('Your current password is incorrect.');return}
+  lostOk:async()=>{
+    const {error}=await sb.from('cards').update({locked:true,replaced:true}).eq('user_id',S.uid).eq('card_type','debit');
+    if(error){toast('Could not lock card. Try again.');return}
+    await insertAlert('Card replacement ordered','Debit card ••'+S.card.last4+' is locked. A new card arrives in 5 to 7 business days.');
+    await loadUserData();closeSheet();render();toast('Card locked. Replacement ordered.')},
+  pref:async d=>{
+    S.prefs[d.a]=!S.prefs[d.a];render();
+    if(S.uid)await sb.from('profiles').update({prefs:S.prefs,updated_at:new Date().toISOString()}).eq('id',S.uid);
+  },
+  chPw:()=>openSheet(`${sh('Change password')}<label class="f" for="o">Current password</label><input id="o" type="password" class="in" autocomplete="current-password"><label class="f" for="n">New password</label><input id="n" type="password" class="in" autocomplete="new-password"><label class="f" for="n2">Confirm new password</label><input id="n2" type="password" class="in" autocomplete="new-password"><p class="err" id="err" role="alert"></p><button class="btn" id="pwbtn" data-act="pwOk">Update password</button>`),
+  pwOk:async()=>{const o=$('#o').value,n=$('#n').value,n2=$('#n2').value;
+    if(!o){setErr('Enter your current password.');return}
     if(n.length<8||!/\d/.test(n)||!/[A-Z]/.test(n)){setErr('Use at least 8 characters with a capital letter and a number.');return}
     if(n!==n2){setErr('The new passwords don\'t match.');return}
-    USERS[S.key].pw=n;addAlert('Password changed','Your password was updated just now.');closeSheet();toast('Password updated')},
+    const b=$('#pwbtn');if(b){b.disabled=true;b.textContent='Updating…'}
+    const {error:vErr}=await sb.auth.signInWithPassword({email:S.email,password:o});
+    if(vErr){if(b){b.disabled=false;b.textContent='Update password'}setErr('Your current password is incorrect.');return}
+    const {error:uErr}=await sb.auth.updateUser({password:n});
+    if(uErr){if(b){b.disabled=false;b.textContent='Update password'}setErr(uErr.message);return}
+    await insertAlert('Password changed','Your password was updated just now.');
+    await loadUserData();closeSheet();toast('Password updated')},
   tx:d=>{
-    const t=S.tx[d.a].find(x=>x.id===+d.i),a=S.a[d.a];
+    const t=(S.tx[d.a]||[]).find(x=>String(x.id)===String(d.i)),a=S.a[d.a];if(!t||!a)return;
     openSheet(`${sh(esc(t.desc))}<div class="center" style="margin:6px 0"><div class="big num ${t.amt>0?'pos':''}" style="font-size:32px;margin:0">${t.amt>0?'+':'−'}${fa(a,Math.abs(t.amt))}</div></div>
-      <dl class="kv"><div><dt>Status</dt><dd>${t.pending?'<span class="status warn">Pending</span>':'<span class="status">Posted</span>'}</dd></div><div><dt>Date</dt><dd>${dLong(t.date)}</dd></div><div><dt>Category</dt><dd>${CAT[t.cat]}</dd></div><div><dt>Account</dt><dd>${esc(nm(a))}</dd></div><div><dt>Reference</dt><dd class="num">HL${(100000+t.id*7919).toString(36).toUpperCase()}</dd></div></dl>
+      <dl class="kv"><div><dt>Status</dt><dd>${t.pending?'<span class="status warn">Pending</span>':'<span class="status">Posted</span>'}</dd></div><div><dt>Date</dt><dd>${dLong(t.date)}</dd></div><div><dt>Category</dt><dd>${CAT[t.cat]||t.cat}</dd></div><div><dt>Account</dt><dd>${esc(nm(a))}</dd></div><div><dt>Reference</dt><dd class="num">${esc(t.ref||('HL'+(100000+Number(t.id)*7919).toString(36).toUpperCase()))}</dd></div></dl>
       ${t.amt<0&&t.cat!=='transfer'?`<div class="btns"><button class="btn ghost" data-act="dispute" data-a="${d.a}" data-i="${t.id}">Dispute this charge</button></div>`:''}`);
   },
-  dispute:d=>{const t=S.tx[d.a].find(x=>x.id===+d.i);
+  dispute:d=>{const t=(S.tx[d.a]||[]).find(x=>String(x.id)===String(d.i));if(!t)return;
+    disputeTx={id:t.id,desc:t.desc,amt:t.amt};
     openSheet(`${sh('Dispute a charge')}<p class="hint" style="text-align:left">${esc(t.desc)} · ${fm(Math.abs(t.amt))}</p><label class="f" for="rs">What happened?</label><select id="rs" class="in"><option>I don't recognize this charge</option><option>I was charged twice</option><option>Wrong amount</option><option>I cancelled but was still charged</option></select><div class="btns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" data-act="disputeOk">Submit</button></div>`)},
-  disputeOk:()=>{const c=code('DS');addAlert('Dispute opened','Case '+c+' is open. We\'ll update you within 10 business days.');closeSheet();toast('Dispute opened · '+c)},
+  disputeOk:async()=>{
+    const c=code('DS'),rs=$('#rs')?$('#rs').value:'Dispute';
+    await sb.from('support_messages').insert({user_id:S.uid,kind:'dispute',topic:rs,body:(disputeTx?disputeTx.desc+' · '+fm(Math.abs(disputeTx.amt)):'Disputed charge'),case_ref:c,transaction_id:disputeTx?disputeTx.id:null});
+    await insertAlert('Dispute opened','Case '+c+' is open. We\'ll update you within 10 business days.');
+    await loadUserData();closeSheet();render();toast('Dispute opened · '+c)},
   stmtAcct:()=>drawStmt(),
   stmt:d=>{
-    const a=S.a[d.a],m=+d.i,dt=new Date(T.getFullYear(),T.getMonth()-m,1),s=m*37;
-    const inn=r2(2310.44*2+(s%5)*60),out=r2(inn-120+(s%7)*45),open=r2((a.bal||0)-m*80);
-    openSheet(`${sh(dt.toLocaleDateString('en-US',{month:'long',year:'numeric'}))}<p class="hint" style="text-align:left">${esc(nm(a))}</p><dl class="kv"><div><dt>Opening balance</dt><dd class="num">${fa(a,open)}</dd></div><div><dt>${d.a==='cc'?'Payments & credits':'Deposits'}</dt><dd class="num">${fa(a,d.a==='cc'?out*.3:inn)}</dd></div><div><dt>${d.a==='cc'?'Purchases':'Withdrawals'}</dt><dd class="num">${fa(a,d.a==='cc'?out*.4:out)}</dd></div><div><dt>Closing balance</dt><dd class="num">${fa(a,r2(open+(d.a==='cc'?out*.1:inn-out)))}</dd></div></dl><p class="note">Monthly statement summary for ${esc(nm(a))}.</p>`)},
+    const a=S.a[d.a],m=+d.i,dt=new Date(T.getFullYear(),T.getMonth()-m,1);
+    const list=(S.tx[d.a]||[]).filter(t=>t.date.getFullYear()===dt.getFullYear()&&t.date.getMonth()===dt.getMonth());
+    const inn=r2(list.filter(t=>t.amt>0).reduce((n,t)=>n+t.amt,0));
+    const out=r2(list.filter(t=>t.amt<0).reduce((n,t)=>n-t.amt,0));
+    const close=r2(a.bal||0),open=r2(close-(inn-out));
+    openSheet(`${sh(dt.toLocaleDateString('en-US',{month:'long',year:'numeric'}))}<p class="hint" style="text-align:left">${esc(nm(a))}</p><dl class="kv"><div><dt>Opening balance</dt><dd class="num">${fa(a,open)}</dd></div><div><dt>${d.a==='cc'?'Payments & credits':'Deposits'}</dt><dd class="num">${fa(a,inn)}</dd></div><div><dt>${d.a==='cc'?'Purchases':'Withdrawals'}</dt><dd class="num">${fa(a,out)}</dd></div><div><dt>Closing balance</dt><dd class="num">${fa(a,close)}</dd></div></dl><p class="note">Monthly statement summary for ${esc(nm(a))}.</p>`)},
   zip:()=>{const z=$('#zip').value.trim();if(!/^\d{5}$/.test(z)){setErr('Enter a 5-digit ZIP code.');return}setErr('');
     const names=['Market Street Branch','Riverside Plaza ATM','Harbor Grocery ATM','Union Station ATM','Westgate Branch'];const k=+z%5;
     $('#zl').innerHTML=`<div class="card">${[0,1,2,3].map(i=>{const n=names[(k+i)%5],br=n.includes('Branch');return `<div class="item"><span class="av br">${ic('pin','sm')}</span><span class="t"><b>${n}</b><small>${(0.3+i*0.7+k*0.1).toFixed(1)} mi · ${br?'Open 9 to 5':'Open 24 hours'} · No fee</small></span><a href="https://www.google.com/maps/search/?api=1&query=ATM+near+${z}" target="_blank" rel="noopener" class="btn sm ghost" style="text-decoration:none">Map</a></div>`}).join('')}</div>`},
   copy:d=>{(navigator.clipboard?navigator.clipboard.writeText(d.a):Promise.reject()).then(()=>toast('Copied')).catch(()=>toast('Copy it manually: '+d.a))},
-  msg:()=>{const m=$('#msg').value.trim();if(m.length<5){setErr('Write a short message first.');return}
-    $('#msg').value='';setErr('');addAlert('Message received','We got your message about "'+$('#sub').value+'". A specialist will reply within 1 business day.');toast('Message sent');render()},
-  cancel:d=>{S.sched=S.sched.filter(s=>String(s.id)!==d.a);S.payees.forEach(p=>{if(String(p.sid)===d.a)p.scheduled=false});render();toast('Cancelled')},
+  msg:async()=>{const m=$('#msg').value.trim(),topic=$('#sub').value;if(m.length<5){setErr('Write a short message first.');return}
+    const {error}=await sb.from('support_messages').insert({user_id:S.uid,kind:'message',topic,body:m});
+    if(error){setErr(error.message);return}
+    $('#msg').value='';setErr('');
+    await insertAlert('Message received','We got your message about "'+topic+'". A specialist will reply within 1 business day.');
+    await loadUserData();toast('Message sent');render()},
+  cancel:async d=>{
+    const {error}=await sb.from('scheduled_payments').update({status:'cancelled'}).eq('id',d.a).eq('user_id',S.uid);
+    if(error){toast('Could not cancel payment.');return}
+    await loadUserData();render();toast('Cancelled')},
   /* transfer */
   fromChg:()=>fillTo(),
   whenChg:()=>toggleWhen(),
@@ -1048,21 +1159,29 @@ const ACT={
     if(cross&&later)return setErr('Currency conversions happen right away. Choose Today.');
     if(later&&(!d||fromIso(d)<=T))return setErr('Pick a date after today.');
     setErr('');
-    const got=cross?conv(cu(F),cu(X),a):a,rate=cu(F)==='USD'?fxBuy():fxSell();
-    review('Review transfer',[['From',esc(nm(F))],['To',esc(nm(X))],['You send',`<span class="num">${fa(F,a)}</span>`],...(cross?[['Exchange rate',`<span class="num">1 EUR = ${(cu(F)==='USD'?fxBuy():fxSell()).toFixed(4)} USD</span>`],['They receive',`<b class="num">${fa(X,got)}</b>`],['Fee',`<span class="num">${fa(F,0)}</span>`]]:[]),['When',later?dShort(fromIso(d))+' · '+rep:'Today'],...(memo?[['Memo',esc(memo)]]:[])],'Confirm transfer',()=>{
+    const got=cross?conv(cu(F),cu(X),a):a;
+    review('Review transfer',[['From',esc(nm(F))],['To',esc(nm(X))],['You send',`<span class="num">${fa(F,a)}</span>`],...(cross?[['Exchange rate',`<span class="num">1 EUR = ${(cu(F)==='USD'?fxBuy():fxSell()).toFixed(4)} USD</span>`],['They receive',`<b class="num">${fa(X,got)}</b>`],['Fee',`<span class="num">${fa(F,0)}</span>`]]:[]),['When',later?dShort(fromIso(d))+' · '+rep:'Today'],...(memo?[['Memo',esc(memo)]]:[])],'Confirm transfer',async()=>{
       const ref=code('HL');
-      if(later)S.sched.push({id:Date.now(),kind:'Transfer',title:F.name+' to '+X.name,amt:a,date:fromIso(d),repeat:rep});
-      else{applyTransfer(f,t)(a,got);addAlert(cross?'Currency conversion complete':'Transfer complete',fa(F,a)+(cross?' converted to '+fa(X,got)+'.':' moved from '+F.name+' to '+X.name+'.'))}
+      if(later){
+        const {error}=await sb.from('scheduled_payments').insert({user_id:S.uid,kind:'Transfer',title:F.name+' to '+X.name,amount:a,scheduled_date:d,repeat_interval:rep,from_account_code:f,to_account_code:t});
+        if(error)throw new Error(error.message);
+      }else{
+        const {error}=await sb.rpc('execute_internal_transfer',{p_from_code:f,p_to_code:t,p_amount:a,p_credit_amount:got,p_memo:memo,p_ref:ref});
+        if(error)throw new Error(error.message);
+      }
+      await loadUserData();
       success(later?'Transfer scheduled':cross?'Conversion complete':'Transfer complete',later?'We\'ll move it on '+dShort(fromIso(d))+'.':'Your money is already there.',[[cross?'You sent':'Amount',`<span class="num">${fa(F,a)}</span>`],...(cross?[['They receive',`<span class="num">${fa(X,got)}</span>`]]:[]),['To',esc(X.name)]],ref);
     });
   },
   /* send */
   pickR:d=>pickR(d.a),
   newR:()=>openSheet(`${sh('Add recipient')}<label class="f" for="rn">Name</label><input id="rn" class="in" maxlength="30"><label class="f" for="rc">Email or U.S. mobile number</label><input id="rc" class="in" autocapitalize="none" placeholder="name@example.com"><p class="err" id="err" role="alert"></p><button class="btn" data-act="saveR">Add recipient</button>`),
-  saveR:()=>{const n=$('#rn').value.trim(),c=$('#rc').value.trim();
+  saveR:async()=>{const n=$('#rn').value.trim(),c=$('#rc').value.trim();
     if(!n)return setErr('Enter the recipient\'s name.');
     if(!(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c)||/^\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}$/.test(c)))return setErr('Enter a valid email address or 10-digit mobile number.');
-    S.recips.push({id:'r'+Date.now(),name:n,to:c,enrolled:Math.random()>.4});closeSheet();render();toast(n+' added')},
+    const {error}=await sb.from('recipients').insert({user_id:S.uid,name:n,contact:c,enrolled:true});
+    if(error)return setErr(error.message);
+    await loadUserData();closeSheet();render();toast(n+' added')},
   sendReview:()=>{
     const a=amt(),f=$('#from').value,memo=$('#memo').value.trim();
     if(!selR)return setErr('Choose who to pay.');
@@ -1070,33 +1189,38 @@ const ACT={
     if(a>S.a[f].avail)return setErr(`You only have ${fm(S.a[f].avail)} available in ${S.a[f].name}.`);
     if(S.sentToday+a>2500)return setErr(`That's over your daily limit. You can send ${fm(2500-S.sentToday)} more today.`);
     setErr('');
-    review('Review payment',[['To',esc(selR.name)],['Sent to',esc(selR.to)],['Amount',`<span class="num">${fm(a)}</span>`],['From',esc(nm(S.a[f]))],['Arrives',selR.enrolled?'Within minutes':'When they enroll (up to 14 days)'],...(memo?[['Note',esc(memo)]]:[])],'Send '+fm(a),()=>{
+    review('Review payment',[['To',esc(selR.name)],['Sent to',esc(selR.to)],['Amount',`<span class="num">${fm(a)}</span>`],['From',esc(nm(S.a[f]))],['Arrives',selR.enrolled?'Within minutes':'When they enroll (up to 14 days)'],...(memo?[['Note',esc(memo)]]:[])],'Send '+fm(a),async()=>{
       const ref=code('SD'),R=selR;
-      S.a[f].bal=r2(S.a[f].bal-a);S.a[f].avail=r2(S.a[f].avail-a);S.sentToday=r2(S.sentToday+a);
-      addTx(f,{desc:'Harborline Send to '+R.name,cat:'transfer',amt:-a});addAlert('Payment sent',fm(a)+' to '+R.name+'.');
+      const {error}=await sb.rpc('execute_p2p_send',{p_from_code:f,p_recipient_name:R.name,p_amount:a,p_memo:memo,p_ref:ref});
+      if(error)throw new Error(error.message);
+      await loadUserData();
       success('Payment sent',R.enrolled?esc(R.name)+' will get it within minutes.':esc(R.name)+' has 14 days to enroll and accept.',[['To',esc(R.name)],['Amount',`<span class="num">${fm(a)}</span>`]],ref);
     });
   },
   /* bills */
   newPayee:()=>openSheet(`${sh('Add a payee')}<label class="f" for="pn">Company or person</label><input id="pn" class="in" maxlength="40"><label class="f" for="pa">Account number</label><input id="pa" class="in" inputmode="numeric" maxlength="17"><p class="err" id="err" role="alert"></p><button class="btn" data-act="savePayee">Add payee</button>`),
-  savePayee:()=>{const n=$('#pn').value.trim(),a=$('#pa').value.trim();if(!n)return setErr('Enter a name.');if(!/^\d{6,17}$/.test(a))return setErr('Account numbers are 6 to 17 digits.');
-    S.payees.push({id:'p'+Date.now(),name:n,cat:'Account ••'+a.slice(-4),ebill:null,due:null});closeSheet();render();toast(n+' added')},
-  payBill:d=>{const p=S.payees.find(x=>x.id===d.a),min=addBiz(T,2);
+  savePayee:async()=>{const n=$('#pn').value.trim(),a=$('#pa').value.trim();if(!n)return setErr('Enter a name.');if(!/^\d{6,17}$/.test(a))return setErr('Account numbers are 6 to 17 digits.');
+    const {error}=await sb.from('payees').insert({user_id:S.uid,name:n,category:'Account ••'+a.slice(-4),account_number_last4:a.slice(-4)});
+    if(error)return setErr(error.message);
+    await loadUserData();closeSheet();render();toast(n+' added')},
+  payBill:d=>{const p=S.payees.find(x=>String(x.id)===String(d.a)),min=addBiz(T,2);if(!p)return;
     openSheet(`${sh('Pay '+esc(p.name))}${p.ebill?`<p class="hint" style="text-align:left">eBill ${fm(p.ebill)} due ${dShort(p.due)}</p>`:''}
       <div class="amt"><span>$</span><input id="bamt" inputmode="decimal" placeholder="0.00" value="${p.ebill?p.ebill.toFixed(2):''}" aria-label="Amount"></div>
       <label class="f" for="bf">Pay from</label><select id="bf" class="in">${opts(['chk','sav'],'chk')}</select>
       <label class="f" for="bd">Deliver by</label><input id="bd" type="date" class="in" min="${iso(min)}" value="${iso(min)}"><p class="err" id="err" role="alert"></p>
       <button class="btn" data-act="billReview" data-a="${p.id}">Review payment</button>`);bindAmt('bamt');},
   billReview:d=>{
-    const p=S.payees.find(x=>x.id===d.a),a=amt('bamt'),f=$('#bf').value,dt=$('#bd').value;
+    const p=S.payees.find(x=>String(x.id)===String(d.a)),a=amt('bamt'),f=$('#bf').value,dt=$('#bd').value;if(!p)return;
     if(isNaN(a)||a<=0)return setErr('Enter an amount greater than $0.00.');
     if(a>S.a[f].avail)return setErr(`You only have ${fm(S.a[f].avail)} available in ${S.a[f].name}.`);
     if(!dt||fromIso(dt)<addBiz(T,2))return setErr('Pick a date at least 2 business days from today.');
     const late=p.due&&fromIso(dt)>p.due;
-    review('Review bill payment',[['Payee',esc(p.name)],['Amount',`<span class="num">${fm(a)}</span>`],['From',esc(nm(S.a[f]))],['Arrives',dLong(fromIso(dt))]],'Schedule payment',()=>{
-      const ref=code('BP'),sid=Date.now();
-      S.sched.push({id:sid,kind:'Bill',title:p.name,amt:a,date:fromIso(dt),repeat:'Once'});p.scheduled=true;p.sid=sid;
-      addAlert('Bill payment scheduled',fm(a)+' to '+p.name+' arrives '+dShort(fromIso(dt))+'.');
+    review('Review bill payment',[['Payee',esc(p.name)],['Amount',`<span class="num">${fm(a)}</span>`],['From',esc(nm(S.a[f]))],['Arrives',dLong(fromIso(dt))]],'Schedule payment',async()=>{
+      const ref=code('BP');
+      const {error}=await sb.from('scheduled_payments').insert({user_id:S.uid,kind:'Bill',title:p.name,amount:a,scheduled_date:dt,repeat_interval:'Once',payee_id:p.id,from_account_code:f});
+      if(error)throw new Error(error.message);
+      await insertAlert('Bill payment scheduled',fm(a)+' to '+p.name+' arrives '+dShort(fromIso(dt))+'.');
+      await loadUserData();
       success('Payment scheduled','We\'ll send it so it arrives on '+dShort(fromIso(dt))+'.',[['Payee',esc(p.name)],['Amount',`<span class="num">${fm(a)}</span>`]],ref);
     },late?'This payment arrives after the due date. A late fee may apply.':'');
   },
@@ -1108,10 +1232,11 @@ const ACT={
     if(a>5000)return setErr('The mobile deposit limit is $5,000 per day.');
     if(!imgs.front||!imgs.back)return setErr('Add a photo of the front and the back of the check.');
     setErr('');const now=Math.min(a,225);
-    review('Review deposit',[['Deposit to',esc(nm(S.a[t]))],['Amount',`<span class="num">${fm(a)}</span>`],['Available now',`<span class="num">${fm(now)}</span>`],['Rest available',a>now?dShort(addBiz(T,1)):'—']],'Deposit check',()=>{
-      const ref=code('CD');S.a[t].avail=r2(S.a[t].avail+now);
-      addTx(t,{desc:'Mobile check deposit',cat:'income',amt:a,pending:true});
-      addAlert('Check deposit received',fm(a)+' is pending. '+fm(now)+' is available now.');
+    review('Review deposit',[['Deposit to',esc(nm(S.a[t]))],['Amount',`<span class="num">${fm(a)}</span>`],['Available now',`<span class="num">${fm(now)}</span>`],['Rest available',a>now?dShort(addBiz(T,1)):'—']],'Deposit check',async()=>{
+      const ref=code('CD');
+      const {error}=await sb.rpc('execute_check_deposit',{p_to_code:t,p_amount:a,p_avail_now:now,p_ref:ref});
+      if(error)throw new Error(error.message);
+      await loadUserData();
       success('Deposit received','We\'re reviewing your check. Keep it for 14 days.',[['Amount',`<span class="num">${fm(a)}</span>`],['Available now',`<span class="num">${fm(now)}</span>`]],ref);
     },'Funds from checks are held until the check clears. The first $225 is available right away.');
   }
@@ -1322,11 +1447,16 @@ document.addEventListener('change',e=>{
 
 /* ----- step-up code ----- */
 function stepUp(onOk){
-  openSheet(`${sh('Confirm it\'s you')}<p class="hint" style="text-align:left">For your security, enter the 6-digit code we sent to the phone ending in ${esc(USERS[S.key].phone)}.</p>
+  openSheet(`${sh('Confirm it\'s you')}<p class="hint" style="text-align:left">For your security, enter the 6-digit code we sent to the phone ending in ${esc(S.phone4||'0000')}.</p>
     <label class="f" for="suc">Security code</label><input id="suc" class="in num" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" style="letter-spacing:.4em;font-size:20px;text-align:center">
     <p class="err" id="err" role="alert"></p>
     <div class="btns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" id="suok">Send money</button></div>`);
-  const go=()=>{if(verifyOtp($('#suc').value.trim())){const b=$('#suok');b.disabled=true;b.textContent='Sending…';setTimeout(onOk,800)}else setErr('Enter the 6-digit security code.')};
+  const go=async()=>{
+    if(verifyOtp($('#suc').value.trim())){
+      const b=$('#suok');b.disabled=true;b.textContent='Sending…';
+      try{await onOk()}catch(e){b.disabled=false;b.textContent='Send money';setErr(e.message||'Transfer failed. Please try again.')}
+    }else setErr('Enter the 6-digit security code.');
+  };
   $('#suok').onclick=go;$('#suc').addEventListener('keydown',e=>{if(e.key==='Enter')go()});
 }
 
@@ -1388,20 +1518,22 @@ function reviewSend(kind){
   }
   review(title,rows,'Continue',()=>stepUp(()=>finishSend(kind,Q,f,name,last4)),'Wires and international transfers can\'t be cancelled once sent.');
 }
-function finishSend(kind,Q,f,name,last4){
-  const F=S.a[f],lim=kind==='wireintl'?'intl':kind==='wireus'?'wire':'ach',ref=kind==='wireintl'?uetr():code(kind==='ach'?'AC':'WR');
+async function finishSend(kind,Q,f,name,last4){
+  const ref=kind==='wireintl'?uetr():code(kind==='ach'?'AC':'WR');
   const principal=kind==='wireintl'?Q.debit:Q.a,fee=Q.fee;
-  F.bal=r2(F.bal-Q.total);F.avail=r2(F.avail-Q.total);S.lim[lim]=r2(S.lim[lim]+Q.usd);
   const ccy=kind==='wireintl'?Q.fc:'USD';
-  addTx(f,{desc:(kind==='ach'?'ACH transfer to ':kind==='wireus'?'Wire to ':Q.sepa?'SEPA transfer to ':'International wire to ')+name,cat:'wire',amt:-principal,pending:kind==='ach'});
-  if(fee>0)addTx(f,{desc:kind==='ach'?'Same-day ACH fee':kind==='wireus'?'Outgoing wire fee':'International wire fee',cat:'fee',amt:-fee});
+  const meta={bank:gv('w-bank'),last4,purpose:gv('w-purpose')||undefined,country:gv('w-country')||undefined,memo:gv('w-memo')||undefined};
+  const {error}=await sb.rpc('execute_outbound_transfer',{
+    p_from_code:f,p_kind:kind,p_recipient_name:name,p_principal:principal,p_fee:fee,p_usd_equiv:Q.usd,p_is_sepa:!!Q.sepa,p_ref:ref,p_meta:meta
+  });
+  if(error)throw new Error(error.message);
   if($('#w-save')&&$('#w-save').checked){
     const fld={};$$('#wf input[id^=w-],#wf select[id^=w-]').forEach(e=>{if(['w-from','w-saved','w-cur','w-purpose','w-fee','w-speed','w-save'].includes(e.id)||e.type==='checkbox')return;fld[e.id]=e.value});
     const type=kind==='wireintl'?'intl':kind==='wireus'?'wire':'ach',key=name.toLowerCase()+last4;
-    if(!S.payto.some(r=>r.type===type&&r.key===key))S.payto.push({id:'p'+Date.now(),type,key,name,bank:gv('w-bank'),f:fld});
+    await sb.from('wire_recipients').upsert({user_id:S.uid,transfer_type:type,dedupe_key:key,name,bank_name:gv('w-bank'),fields:fld},{onConflict:'user_id,transfer_type,dedupe_key'});
   }
+  await loadUserData();
   const amtTxt=kind==='wireintl'?fc$(Q.cur,Q.a):fm(Q.a);
-  addAlert(kind==='ach'?'Bank transfer sent':kind==='wireus'?'Wire sent':'International transfer sent',amtTxt+' to '+name+'.');
   const rows=[['To',esc(name)],[kind==='wireintl'?'Recipient gets':'Amount',`<span class="num">${amtTxt}</span>`],['Total from you',`<span class="num">${fc$(ccy,Q.total)}</span>`],['Arrives',kind==='wireintl'?(Q.sepa?dLong(addBiz(T,1)):dShort(addBiz(T,1))+' to '+dShort(addBiz(T,3))):esc(Q.arr)]];
   success(kind==='ach'?'Transfer sent':kind==='wireus'?'Wire sent':'Transfer on its way',kind==='wireintl'?'Keep the tracking number. You can use it to follow the payment.':'We\'ll let you know when it arrives.',kind==='wireintl'?[...rows,['Tracking number',`<span class="num" style="font-size:12px;word-break:break-all;text-align:right">${ref}</span>`]]:rows,kind==='wireintl'?'':ref);
 }
@@ -1413,11 +1545,16 @@ Object.assign(ACT,{
     <dl class="kv"><div><dt>Monthly fee</dt><dd>$0</dd></div><div><dt>Receive SEPA payments</dt><dd>Free</dd></div><div><dt>Send SEPA payments</dt><dd>Free</dd></div><div><dt>Convert USD and EUR</dt><dd>Harborline rate · 0.5% margin</dd></div></dl>
     <p class="note">Includes an IBAN. Fund it by converting from a US dollar account.</p>
     <div class="btns"><button class="btn ghost" data-act="close">Not now</button><button class="btn" data-act="openEurOk">Open account</button></div>`),
-  openEurOk:()=>{
+  openEurOk:async()=>{
     const n=String(100000+Math.floor(Math.random()*899999));
-    S.a.eur=eurAcct(n);S.tx.eur=[];
-    addAlert('Euro account opened','Your IBAN is '+fmtIban(S.a.eur.iban)+'. Convert dollars to start using it.');
-    closeSheet();render();toast('Euro account opened');
+    const eu=eurAcct(n,0);
+    const {error}=await sb.from('accounts').insert({
+      user_id:S.uid,code:'eur',kind:eu.kind,name:eu.name,currency:'EUR',
+      account_number:eu.acct,last4:eu.last4,iban:eu.iban,bic:eu.bic,balance:0,available_balance:0
+    });
+    if(error){toast(error.message);return}
+    await insertAlert('Euro account opened','Your IBAN is '+fmtIban(eu.iban)+'. Convert dollars to start using it.');
+    await loadUserData();closeSheet();render();toast('Euro account opened');
   }
 });
 
@@ -1500,7 +1637,7 @@ const F={
   sig:{id:'sig',l:'Type your full legal name to sign',ml:60,auto:'off',v:v=>norm(v)===norm(E.d.first+' '+E.d.last)||'Type your name exactly as entered earlier: '+E.d.first+' '+E.d.last+'.'},
   user:{id:'user',l:'Choose a username',auto:'username',ml:20,v:v=>{
     if(!/^[A-Za-z0-9._]{6,20}$/.test(v))return 'Use 6 to 20 letters, numbers, periods or underscores.';
-    if(Object.hasOwn(USERS,v.toLowerCase()))return 'That username is taken. Try another.';return true},hint:'Letters, numbers, periods and underscores.'},
+    return true},hint:'Letters, numbers, periods and underscores.'},
   pw:{id:'pw',l:'Create a password',t:'password',auto:'new-password',ml:64,v:v=>pwRules(v).every(r=>r[1])||'Your password needs to meet all the rules below.'},
   pw2:{id:'pw2',l:'Confirm password',t:'password',auto:'new-password',ml:64,v:v=>v===val('pw')||'The passwords don\'t match.'},
   bio:{id:'bio',t:'check',opt:1,l:'Turn on Face ID sign-in on this device'},
@@ -1599,8 +1736,8 @@ EN.creds=()=>({title:'Online banking',h:'Create your online login',lead:'You\'ll
 EN.verify=()=>({title:'Online banking',h:'Verify your phone',lead:`We texted a 6-digit code to ${esc(E.d.phone)}.`,btn:'Verify and finish',
   html:`${fieldHtml(F.code)}<button class="replay" style="text-align:left;margin-left:0" data-act="enResend">Send a new code</button>`,
   after:()=>{if(!E.sent){E.sent=true;toast('Verification code sent.')}}});
-EN.done=()=>({title:'Welcome',h:'You\'re all set',lead:'Your Harborline login is ready.',btn:'Go to my accounts',
-  html:`<div class="okmark" style="margin:18px 0 6px">${ic('check')}</div><div class="card pc" style="margin-top:12px"><dl class="kv" style="margin:0"><div><dt>Username</dt><dd>${esc(E.d.user)}</dd></div><div><dt>Accounts</dt><dd>${[E.prod.chk&&'Checking',E.prod.sav&&'Savings'].filter(Boolean).join(' and ')}</dd></div><div><dt>Face ID sign-in</dt><dd>${E.d.bio?'On':'Off'}</dd></div></dl></div><p class="note">Your online banking profile is ready. You can manage your accounts and preferences at any time.</p>`});
+EN.done=()=>({title:'Welcome',h:'You\'re all set',lead:E.needsEmailConfirm?'Check your email to confirm your account.':'Your Harborline login is ready.',btn:E.needsEmailConfirm?'Go to sign in':'Go to my accounts',
+  html:`<div class="okmark" style="margin:18px 0 6px">${ic('check')}</div><div class="card pc" style="margin-top:12px"><dl class="kv" style="margin:0"><div><dt>Username</dt><dd>${esc(E.d.user)}</dd></div><div><dt>Accounts</dt><dd>${[E.prod.chk&&'Checking',E.prod.sav&&'Savings'].filter(Boolean).join(' and ')}</dd></div><div><dt>Face ID sign-in</dt><dd>${E.d.bio?'On':'Off'}</dd></div></dl></div><p class="note">${E.needsEmailConfirm?'We sent a verification link to '+esc(E.d.email)+'. Confirm your email, then sign in with your username and password.':'Your online banking profile is ready. You can manage your accounts and preferences at any time.'}</p>`});
 
 function renderEnroll(){
   const k=SN[E.step];let R;
@@ -1635,29 +1772,55 @@ function runCheck(){
 function finishApprove(){
   const r4=()=>String(1000+Math.floor(Math.random()*9000)),mkA=()=>{const a='8830'+String(Math.floor(100000+Math.random()*900000));return{acct:a,last4:a.slice(-4)}};
   E.acct={chk:mkA(),sav:mkA(),card:{last4:r4(),exp:String(T.getMonth()+1).padStart(2,'0')+'/'+String(T.getFullYear()+4).slice(2)}};
-  E.d.ssn='';E.approved=true;
+  E.d.ssnLast4=dig(E.d.ssn).slice(-4);E.d.ssn='';E.approved=true;
 }
-function freshData(){
-  const d=E.d,A=E.acct,dep=parseFloat(String(d.dep||'').replace(/,/g,''))||0;
-  const into=dep>0?(E.prod.chk&&E.prod.sav?d.depTo:E.prod.chk?'chk':'sav'):null;
-  const a={},tx={};
-  if(E.prod.chk){a.chk={id:'chk',kind:'Checking',name:'Everyday Checking',last4:A.chk.last4,bal:0,avail:0,acct:A.chk.acct,routing:'123456780'};tx.chk=[]}
-  if(E.prod.sav){a.sav={id:'sav',kind:'Savings',name:'High-Yield Savings',last4:A.sav.last4,bal:0,avail:0,acct:A.sav.acct,routing:'123456780',apy:'3.85'};tx.sav=[]}
-  if(into){a[into].bal=a[into].avail=dep;tx[into].push(mk(into,0,'Opening deposit from '+d.xBank,'income',dep))}
-  return{a,tx,recips:[],payees:[],sched:[],sentToday:0,lim:{ach:0,wire:0,intl:0},payto:[],
-    alerts:[{id:1,t:new Date(),title:'Welcome to Harborline, '+d.first,body:'Your accounts are open and ready to use.',read:false}],
-    cardState:{debit:{locked:false,online:true,intl:false,tap:true,replaced:false},autopay:false,autoKind:'min'},
-    travel:[],has:{chk:E.prod.chk?1:0,sav:E.prod.sav?1:0,cc:0},card:{last4:A.card.last4,exp:A.card.exp},fresh:true,since:T.getFullYear()};
+async function completeEnrollment(){
+  const d=E.d,A=E.acct,btn=$('#enN');
+  const dep=parseFloat(String(d.dep||'').replace(/,/g,''))||0;
+  const into=dep>0?(E.prod.chk&&E.prod.sav?d.depTo:E.prod.chk?'chk':'sav'):'';
+  if(btn){btn.disabled=true;btn.textContent='Creating account…'}
+  try{
+    const meta={
+      username:d.user.toLowerCase(),
+      first_name:d.first,
+      full_name:[d.first,d.middle,d.last,d.suffix].filter(Boolean).join(' '),
+      phone:d.phone,
+      phone_last4:dig(d.phone).slice(-4)||'0000',
+      open_chk:!!E.prod.chk,
+      open_sav:!!E.prod.sav,
+      chk_acct:A.chk.acct,
+      sav_acct:A.sav.acct,
+      card_last4:A.card.last4,
+      card_exp:A.card.exp,
+      opening_deposit:dep,
+      opening_deposit_to:into,
+      opening_deposit_bank:d.xBank||'',
+      bio:!!d.bio,
+      address:{street:d.street,apt:d.apt||'',city:d.city,state:d.state,zip:d.zip,mailSame:!!d.mailSame,mStreet:d.mStreet||'',mCity:d.mCity||'',mState:d.mState||'',mZip:d.mZip||''},
+      employment:{status:d.emp,employer:d.employer||'',occupation:d.occ||'',income:d.income},
+      kyc:{dob:d.dob,citizenship:d.cit,ssn_last4:d.ssnLast4||'',id_type:d.idType,id_last4:String(d.idNum||'').slice(-4),id_state:d.idState||'',id_exp:d.idExp}
+    };
+    const {data,error}=await sb.auth.signUp({email:d.email,password:d.pw,options:{data:meta}});
+    if(error)throw new Error(error.message);
+    try{localStorage.setItem('hl-user',d.user.toLowerCase())}catch(e){}
+    d.pw=d.pw2='';
+    if(data.session){
+      E.authUser=data.user;E.needsEmailConfirm=false;
+    }else{
+      E.authUser=null;E.needsEmailConfirm=true;
+    }
+    E.step=10;renderEnroll();
+  }catch(err){
+    if(btn){btn.disabled=false;btn.textContent='Verify and finish'}
+    const e=$('#e-code');if(e)e.textContent=err.message||'Unable to create your account. Please try again.';
+  }
 }
-function completeEnrollment(){
-  const d=E.d,key=d.user.toLowerCase();
-  USERS[key]={name:d.first+' '+d.last,first:d.first,pw:d.pw,phone:dig(d.phone).slice(-4),data:freshData()};
-  S.key=key;S.prefs.bio=!!d.bio;d.pw=d.pw2='';
-  E.step=10;renderEnroll();
-}
-function finishEnroll(){
-  const first=E.d.first;E.timers.forEach(clearTimeout);E=null;
-  $('#enroll').hidden=true;S.introDone=true;enter();toast('Welcome to Harborline, '+first+'!');
+async function finishEnroll(){
+  const first=E.d.first,needsConfirm=E.needsEmailConfirm,authUser=E.authUser;
+  E.timers.forEach(clearTimeout);E=null;
+  $('#enroll').hidden=true;S.introDone=true;try{localStorage.setItem('hl-intro','1')}catch(e){}
+  if(needsConfirm){showLogin();toast('Confirm your email, then sign in.');return}
+  await enter(authUser);toast('Welcome to Harborline, '+first+'!');
 }
 const DOCS={
   agreement:['Deposit Account Agreement','This agreement explains how your accounts work: deposits and withdrawals, how funds become available, statements, and what happens if an account is overdrawn.'],
@@ -1679,15 +1842,26 @@ Object.assign(ACT,{
   enEdit:d=>{saveStep();E.ret=true;E.step=+d.a;renderEnroll()},
   enExit:()=>openSheet(`${sh('Leave this application?')}<p class="hint" style="text-align:left">Your answers will be cleared.</p><div class="btns"><button class="btn ghost" data-act="close">Keep going</button><button class="btn danger" data-act="enLeave">Leave</button></div>`),
   enLeave:()=>{closeSheet();leaveEnroll()},
-  enNext:()=>{
+  enNext:async()=>{
     const k=SN[E.step];
-    if(k==='done'){finishEnroll();return}
+    if(k==='done'){await finishEnroll();return}
     if(k==='result'){if(E.approved){E.step=8;renderEnroll()}return}
     if(k==='products'&&!E.prod.chk&&!E.prod.sav){$('#e-prod').textContent='Choose at least one account.';return}
     const ids=STEP_F[k]||[];
     if(ids.length&&checkFields(ids))return;
     saveStep();
-    if(k==='verify'){completeEnrollment();return}
+    if(k==='creds'){
+      const btn=$('#enN');if(btn){btn.disabled=true;btn.textContent='Checking…'}
+      const {data:avail,error}=await sb.rpc('is_username_available',{p_username:E.d.user});
+      if(btn){btn.disabled=false;btn.textContent='Continue'}
+      if(!error&&avail===false){
+        const el=$('#f-user'),e=$('#e-user');
+        if(e)e.textContent='That username is taken. Try another.';
+        if(el){el.setAttribute('aria-invalid','true');el.focus()}
+        return;
+      }
+    }
+    if(k==='verify'){await completeEnrollment();return}
     if(k==='review'){E.step=7;E.ck=[1,0,0];E.started=false;renderEnroll();return}
     if(E.ret&&E.step<6){E.ret=false;E.step=6;renderEnroll();return}
     E.step++;renderEnroll();
@@ -1710,8 +1884,17 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',()=>{if(E&&!$('#enroll').hidden)refreshCond()});
 
-
-render();
+(async()=>{
+  try{
+    const {data:{session}}=await sb.auth.getSession();
+    if(session&&session.user){
+      S.introDone=true;
+      await enter(session.user);
+      return;
+    }
+  }catch(e){}
+  render();
+})();
 })();
 </script>
 </body>
