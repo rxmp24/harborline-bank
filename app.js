@@ -43,8 +43,22 @@ const S={
 };
 try{if(localStorage.getItem('hl-intro')==='1'||localStorage.getItem('hl-has-account')==='1'||localStorage.getItem('hl-user'))S.introDone=true}catch(e){}
 function markHasAccount(){S.introDone=true;try{localStorage.setItem('hl-intro','1');localStorage.setItem('hl-has-account','1')}catch(e){}}
-function showLoading(msg){const el=$('#splash'),m=$('#spMsg');if(m)m.textContent=msg||'Loading…';if(el)el.hidden=false}
-function hideLoading(){const el=$('#splash');if(el)el.hidden=true}
+let booting=true;
+function showLoading(msg,busy=true){
+  const el=$('#splash'),m=$('#spMsg');
+  if(m)m.textContent=msg||'Loading…';
+  if(el){el.classList.remove('out');el.classList.toggle('busy',!!busy);el.hidden=false}
+}
+function hideLoading(){
+  const el=$('#splash');if(!el||el.hidden)return;
+  el.hidden=true;el.classList.remove('out','busy');
+}
+function fadeSplash(){
+  const el=$('#splash');if(!el||el.hidden)return Promise.resolve();
+  if(calm()){hideLoading();return Promise.resolve()}
+  el.classList.add('out');
+  return new Promise(r=>setTimeout(()=>{hideLoading();r()},360));
+}
 let installPrompt=null;
 const isStandalone=()=>matchMedia('(display-mode:standalone)').matches||navigator.standalone===true;
 const isIos=()=>/iphone|ipad|ipod/i.test(navigator.userAgent);
@@ -433,7 +447,7 @@ function render(){
   if(!idleOpen)closeSheet();
   if(E&&!$('#enroll').hidden)return;
   if(!S.user){S.introDone?showLogin():showIntro();return}
-  hideLoading();
+  if(!booting)hideLoading();
   $('#login').hidden=true;$('#enroll').hidden=true;$('#shell').hidden=false;
   const r=location.hash.slice(1)||'home';
   let sc;
@@ -461,7 +475,7 @@ function introSet(i){
 }
 function introGo(i){const t=$('#track');t.scrollTo({left:i*t.clientWidth,behavior:calm()?'auto':'smooth'});introSet(i)}
 function showIntro(){
-  hideLoading();
+  if(!booting)hideLoading();
   $('#shell').hidden=true;$('#login').hidden=true;
   const I=$('#intro');if(!I.hidden)return;
   I.hidden=false;$('#track').scrollLeft=0;introSet(0);
@@ -472,7 +486,7 @@ addEventListener('resize',()=>{if(!$('#intro').hidden){const t=$('#track');t.scr
 
 /* ---------- login ---------- */
 function showLogin(step){
-  hideLoading();
+  if(!booting)hideLoading();
   $('#shell').hidden=true;$('#intro').hidden=true;$('#enroll').hidden=true;const L=$('#login');L.hidden=false;
   const top=`<div class="lg-top g"><div class="brandmark"><span class="logo">${ic('brand')}</span>Harborline</div><h1>Bank from anywhere, safely.</h1><p>Checking, savings, cards, and global transfers in one place.</p></div>`;
   if(step==='2fa'){
@@ -521,15 +535,16 @@ function showLogin(step){
       else setErr(`Username or password is incorrect. ${3-S.failed} ${3-S.failed===1?'try':'tries'} left.`);
     }});
 }
-async function enter(authUser){
-  showLoading('Loading your accounts…');
+async function enter(authUser,keepSplash){
+  if(!keepSplash)showLoading('Loading your accounts…',true);
   try{
     const ok=await loadUserData(authUser);
-    if(!ok){showLogin();return}
+    if(!ok){if(!keepSplash)hideLoading();showLogin();return}
     markHasAccount();
     S.pending2fa=null;
     if(location.hash!=='#home')location.hash='#home';
     render();
+    if(!keepSplash)await fadeSplash();
   }catch(e){
     hideLoading();
     showLogin();
@@ -1446,16 +1461,24 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',()=>{if(E&&!$('#enroll').hidden)refreshCond()});
 
 (async()=>{
-  showLoading('Loading Harborline…');
+  booting=true;
+  const minSplash=new Promise(r=>setTimeout(r,calm()?250:1750));
+  let session=null;
   try{
-    const {data:{session}}=await sb.auth.getSession();
-    if(session&&session.user){
-      markHasAccount();
-      await enter(session.user);
-      return;
-    }
+    const res=await sb.auth.getSession();
+    session=res&&res.data?res.data.session:null;
   }catch(e){}
-  hideLoading();
+  if(session&&session.user){
+    markHasAccount();
+    const m=$('#spMsg');if(m)m.textContent='Loading your accounts…';
+    await Promise.all([minSplash,enter(session.user,true)]);
+    booting=false;
+    await fadeSplash();
+    return;
+  }
+  await minSplash;
   render();
+  booting=false;
+  await fadeSplash();
 })();
 })();

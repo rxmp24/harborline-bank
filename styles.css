@@ -279,12 +279,31 @@ select.in{appearance:none;-webkit-appearance:none;padding-right:42px;background-
 .qrow span:first-child{color:var(--muted)}
 .qrow.t{border-top:1px solid var(--line);margin-top:6px;padding-top:10px;font-weight:600}
 .qrow.t span:first-child{color:var(--fg)}
-#splash{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(120% 90% at 100% 0%,rgb(255 255 255/.14),transparent 55%),linear-gradient(150deg,var(--hero-a),var(--hero-b));color:#fff;padding:24px;text-align:center}
-#splash .sp-logo{width:64px;height:64px;border-radius:18px;background:#fff;color:#0A5E6E;display:grid;place-items:center;box-shadow:0 12px 28px rgba(0,0,0,.22)}
-#splash .sp-logo .ic{width:34px;height:34px}
-#splash .sp-name{font:700 24px/1.1 var(--display);letter-spacing:-.02em}
-#splash .sp-msg{font-size:13.5px;opacity:.88;min-height:20px}
-#splash .sp-spin{width:24px;height:24px;border-radius:50%;border:2.5px solid rgb(255 255 255/.26);border-top-color:#fff;animation:spin .8s linear infinite;margin-top:4px}
+#splash{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:radial-gradient(120% 90% at 85% 10%,rgb(255 255 255/.14),transparent 55%),linear-gradient(155deg,var(--hero-a),var(--hero-b));color:#fff;padding:28px;text-align:center;overflow:hidden;transition:opacity .36s ease,transform .36s ease}
+#splash.out{opacity:0;transform:scale(1.03);pointer-events:none}
+#splash .sp-glow{position:absolute;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle,rgb(77 184 206/.26),transparent 70%);filter:blur(10px);animation:spPulse 2.6s ease-in-out infinite;pointer-events:none}
+#splash .sp-lockup{position:relative;z-index:1;display:flex;align-items:center;gap:14px;animation:spReveal 1.05s cubic-bezier(.22,1,.36,1) both}
+#splash .sp-badge{width:64px;height:64px;border-radius:19px;background:linear-gradient(145deg,#fff,#E6F4F7);color:#0A5E6E;display:grid;place-items:center;box-shadow:0 14px 32px rgba(3,24,32,.34),inset 0 1px 0 #fff;flex:none}
+#splash .sp-emblem{width:46px;height:46px;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+#splash .sp-ring{stroke:rgb(10 94 110/.12);stroke-width:1.4}
+#splash .sp-arch1{stroke-dasharray:68;stroke-dashoffset:68;animation:spDraw .85s cubic-bezier(.25,.9,.3,1) .1s forwards}
+#splash .sp-arch2{stroke-dasharray:38;stroke-dashoffset:38;animation:spDraw .7s cubic-bezier(.25,.9,.3,1) .3s forwards}
+#splash .sp-wave{stroke-dasharray:46;stroke-dashoffset:46;animation:spDraw .75s ease-out .45s forwards}
+#splash .sp-beacon{fill:#F0A32F;stroke:none;transform-box:fill-box;transform-origin:center;opacity:0;animation:spPop .5s cubic-bezier(.2,1.5,.4,1) .55s forwards,spBeacon 2s ease-in-out 1.05s infinite}
+#splash .sp-wordmark{display:flex;flex-direction:column;align-items:flex-start;text-align:left}
+#splash .sp-name{font:700 28px/1.05 var(--display);letter-spacing:-.025em;color:#fff}
+#splash .sp-sub{font:600 11px/1 var(--body);letter-spacing:.28em;color:rgb(255 255 255/.75);margin-top:5px}
+#splash .sp-bar{position:relative;z-index:1;width:min(220px,72%);height:4px;border-radius:99px;background:rgb(255 255 255/.2);overflow:hidden}
+#splash .sp-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#7BE0C3,#fff,#F4B04A);animation:spLoad 1.65s cubic-bezier(.4,0,.2,1) forwards}
+#splash.busy .sp-bar i{width:42%;animation:spSlide 1.15s ease-in-out infinite}
+#splash .sp-msg{position:relative;z-index:1;font-size:13px;opacity:.82;min-height:19px;letter-spacing:.01em}
+@keyframes spReveal{0%{clip-path:inset(0 100% 0 0);transform:translateX(-14px);opacity:.2}100%{clip-path:inset(0 0 0 0);transform:none;opacity:1}}
+@keyframes spDraw{to{stroke-dashoffset:0}}
+@keyframes spPop{from{opacity:0;transform:scale(.2)}to{opacity:1;transform:scale(1)}}
+@keyframes spBeacon{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.22);opacity:.85}}
+@keyframes spPulse{0%,100%{transform:scale(.92);opacity:.7}50%{transform:scale(1.08);opacity:1}}
+@keyframes spLoad{0%{width:0%}35%{width:44%}75%{width:84%}100%{width:100%}}
+@keyframes spSlide{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
 .in-login{display:block;margin:12px auto 0;color:var(--brand);font-size:14px;font-weight:600;text-align:center}
 .inst-bar{margin-top:16px;padding:12px 14px;border-radius:14px;background:var(--raised);border:1px solid var(--line);display:flex;align-items:center;gap:12px}
 .inst-bar .av{width:38px;height:38px}
