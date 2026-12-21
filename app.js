@@ -572,7 +572,7 @@ Screens.home=()=>{
   const row=a=>`<button class="item" data-go="acct-${a.id}"><span class="av br">${ic(a.id==='chk'?'bill':a.id==='eur'?'globe':'wave','sm')}</span><span class="t"><b>${esc(a.name)}</b><small>${a.kind} ••${a.last4}</small></span><span class="r num"><b>${moneyA(a,a.avail)}</b><small style="color:var(--muted);font-size:12px">Available</small></span>${ic('chev','chev sm')}</button>`;
   return{tab:'home',html:`
   <p class="greet">${g}, ${esc(S.user.first)}</p>
-  <div class="hero"><div class="hero-top"><small>Total available</small>${tr.show?`<span class="delta num">${S.hide?'30 days':(tr.d>=0?'+':'−')+fm(Math.abs(tr.d))+' · 30 days'}</span>`:''}</div><div class="big num">${money(r2(tot))}</div>
+  <div class="hero"><div class="hero-top"><span class="hero-lbl"><small>Total available</small><button type="button" class="eye-pill" data-act="hide" aria-label="${S.hide?'Show':'Hide'} balances">${ic(S.hide?'eyeoff':'eye','sm')}</button></span>${tr.show?`<span class="delta num">${S.hide?'30 days':(tr.d>=0?'+':'−')+fm(Math.abs(tr.d))+' · 30 days'}</span>`:''}</div><div class="big num">${money(r2(tot))}</div>
     <div class="hsub num">${[...mine,...own(['eur'])].map(k=>`<span>${S.a[k].kind} ${moneyA(S.a[k],S.a[k].avail)}</span>`).join('')}</div>${tr.show?tr.svg:''}</div>
   <div class="qa sec" style="margin-top:14px">
     <button data-go="transfer">${ic('swap')}Transfer</button><button data-go="sendmoney">${ic('send')}Send</button>
@@ -590,11 +590,11 @@ Screens.home=()=>{
 Screens.acct=id=>{
   const a=S.a[id];if(!a)return Screens.home();
   const cc=id==='cc';
-  const head=cc?`<small>Balance owed</small><div class="big num">${money(a.bal)}</div>
+  const head=cc?`<div class="acct-top"><small>Balance owed</small><button type="button" class="eye-pill sub" data-act="hide" aria-label="${S.hide?'Show':'Hide'} balances">${ic(S.hide?'eyeoff':'eye','sm')}</button></div><div class="big num">${money(a.bal)}</div>
       <div class="meter" role="img" aria-label="${Math.round(a.bal/a.limit*100)} percent of credit limit used"><i style="width:${a.bal/a.limit*100}%"></i></div>
       <div class="mini num"><div><b>${money(a.avail)}</b>Available credit</div><div><b>${fm(a.limit)}</b>Credit limit</div><div><b>${fm(a.min)}</b>Min. due ${dShort(a.due)}</div></div>
       <div class="btns"><button class="btn sm" data-act="payCard" style="flex:none">Make a payment</button></div>`
-    :`<small>Available balance</small><div class="big num">${moneyA(a,a.avail)}</div>
+    :`<div class="acct-top"><small>Available balance</small><button type="button" class="eye-pill sub" data-act="hide" aria-label="${S.hide?'Show':'Hide'} balances">${ic(S.hide?'eyeoff':'eye','sm')}</button></div><div class="big num">${moneyA(a,a.avail)}</div>
       <div class="mini num"><div><b>${moneyA(a,a.bal)}</b>Current balance</div>${a.apy?`<div><b>${a.apy}%</b>APY</div>`:''}</div>
       <div class="btns" style="flex-wrap:wrap"><button class="btn sm" data-go="transfer" style="flex:none">${a.cur==='EUR'?'Convert':'Transfer'}</button>${a.cur==='EUR'?`<button class="btn sm" data-go="wireintl" style="flex:none">Send euros</button>`:''}<button class="btn sm ghost" data-act="nums" style="flex:none">${S.showNums?'Hide':'Show'} account numbers</button></div>
       ${S.showNums?(a.cur==='EUR'?`<dl class="kv" style="margin-top:10px"><div><dt>IBAN</dt><dd class="num">${fmtIban(a.iban)}</dd></div><div><dt>BIC</dt><dd class="num">${a.bic}</dd></div><div><dt>Account holder</dt><dd>${esc(S.user.name)}</dd></div></dl><p class="note">Use these details to receive SEPA payments.</p>`:`<dl class="kv" style="margin-top:10px"><div><dt>Account</dt><dd class="num">${a.acct}</dd></div><div><dt>Routing</dt><dd class="num">${a.routing}</dd></div></dl><p class="note">Use these numbers for direct deposit and ACH transfers.</p>`):''}`;
@@ -706,7 +706,7 @@ Screens.cards=()=>{
       <button class="item" data-act="lost"><span class="t"><b style="color:var(--bad)">Report lost or stolen</b><small>Locks this card and orders a new one</small></span>${ic('chev','chev sm')}</button></div>`;
   const cre=!cc?'':`<button type="button" class="pcard cc card-tap" data-act="cardAuth" data-a="credit" aria-label="View full credit card details"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font:700 16px var(--display)">Harborline</span><span class="tapi">REWARDS ${ic('tap')}</span></div>
     <div style="display:flex;justify-content:space-between;align-items:center"><div class="chip2"></div><span class="card-pill">${ic('eye','sm')} Tap for details</span></div><div><div class="pn num">•••• •••• •••• ${S.ccCard.last4}</div><div class="row2" style="margin-top:8px"><span>${CN}</span><span class="num">${S.ccCard.exp}</span></div></div></button>
-    <div class="acct-head" style="margin-top:14px"><small>Balance owed</small><div class="big num" style="font-size:30px">${money(cc.bal)}</div>
+    <div class="acct-head" style="margin-top:14px"><div class="acct-top"><small>Balance owed</small><button type="button" class="eye-pill sub" data-act="hide" aria-label="${S.hide?'Show':'Hide'} balances">${ic(S.hide?'eyeoff':'eye','sm')}</button></div><div class="big num" style="font-size:30px">${money(cc.bal)}</div>
       <div class="meter"><i style="width:${cc.bal/cc.limit*100}%"></i></div>
       <div class="mini num"><div><b>${money(cc.avail)}</b>Available credit</div><div><b>${fm(cc.min)}</b>Minimum due</div><div><b>${dShort(cc.due)}</b>Due date</div></div>
       <div class="btns"><button class="btn" data-act="payCard">Make a payment</button></div></div>
@@ -791,8 +791,7 @@ function render(){
   const n=unread();
   $('#top').innerHTML=(sc.parent?`<button class="ib" data-go="${sc.parent}" aria-label="Back">${ic('back')}</button><h1>${esc(sc.title)}</h1>`
     :sc.title?`<h1>${esc(sc.title)}</h1>`:`<div class="brandmark"><span class="logo">${ic('brand','sm')}</span>Harborline</div>`)
-    +`<button class="ib" data-act="hide" aria-label="${S.hide?'Show':'Hide'} balances">${ic(S.hide?'eyeoff':'eye')}</button>
-      <button class="ib" data-go="alerts" aria-label="Notifications, ${n} unread">${ic('bell')}${n?`<span class="badge">${n}</span>`:''}</button>`;
+    +`<button class="ib" data-go="alerts" aria-label="Notifications, ${n} unread">${ic('bell')}${n?`<span class="badge">${n}</span>`:''}</button>`;
   $('#tabs').innerHTML=PARENT_TABS.map(([g,i,l])=>`<button data-go="${g}" ${sc.tab===g?'aria-current="page"':''}>${ic(i)}${l}</button>`).join('');
   const m=$('#main');m.innerHTML=`<div class="pad g">${sc.html}</div>`;m.scrollTop=0;
   if(sc.after)sc.after();

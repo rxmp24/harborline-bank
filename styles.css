@@ -261,7 +261,14 @@ details.faq p{color:var(--muted);margin-top:8px;font-size:14px}
 
 /* polish */
 .hero{background:radial-gradient(120% 90% at 100% 0%,rgb(255 255 255/.14),transparent 55%),linear-gradient(150deg,var(--hero-a),var(--hero-b));color:#fff;padding:20px 20px 16px;box-shadow:0 10px 28px -12px color-mix(in srgb,var(--hero-b) 70%,transparent)}
-.hero-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;position:relative;z-index:1}
+.hero-top{display:flex;justify-content:space-between;align-items:center;gap:10px;position:relative;z-index:1}
+.hero-lbl{display:inline-flex;align-items:center;gap:8px}
+.acct-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.eye-pill{width:30px;height:30px;border-radius:50%;display:inline-grid;place-items:center;background:rgb(255 255 255/.16);color:#fff;flex:none;transition:background .15s}
+.eye-pill:hover{background:rgb(255 255 255/.26)}
+.eye-pill .ic{width:16px;height:16px}
+.eye-pill.sub{background:var(--raised);color:var(--muted);border:1px solid var(--line)}
+.eye-pill.sub:hover{color:var(--fg)}
 .hero .delta{font-size:12px;font-weight:600;padding:4px 9px;border-radius:99px;background:rgb(255 255 255/.14);white-space:nowrap}
 .hero .big{margin:6px 0 10px;font-size:38px}
 .spark{display:block;width:100%;height:46px;margin-top:12px;position:relative;z-index:1;overflow:visible}
