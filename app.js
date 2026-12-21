@@ -212,6 +212,7 @@ async function loginWithPasskey(){
   if(error||!data?.user)throw new Error(error?.message||'Could not complete biometric sign-in.');
   try{localStorage.setItem('hl-bio-ready','1')}catch(e){}
   markHasAccount();
+  writeLastActive(Date.now());
   await enter(data.user);
 }
 async function loadUserData(authUser){
@@ -639,7 +640,7 @@ function render(){
   $('#tabs').innerHTML=PARENT_TABS.map(([g,i,l])=>`<button data-go="${g}" ${sc.tab===g?'aria-current="page"':''}>${ic(i)}${l}</button>`).join('');
   const m=$('#main');m.innerHTML=`<div class="pad g">${sc.html}</div>`;m.scrollTop=0;
   if(sc.after)sc.after();
-  bump();
+  scheduleIdle();
 }
 
 /* ---------- onboarding ---------- */
@@ -692,6 +693,7 @@ function showLogin(){
       }
       S.failed=0;
       markHasAccount();
+      writeLastActive(Date.now());
       try{$('#rm').checked?localStorage.setItem('hl-user',u):localStorage.removeItem('hl-user')}catch(ex){}
       await enter(data.user);
     }catch(err){
@@ -718,29 +720,48 @@ async function enter(authUser,keepSplash){
     $('#retryLoad').onclick=()=>{closeSheet();enter(authUser)};
   }
 }
+let signingOut=false;
 async function signout(msg){
+  if(signingOut)return;
+  signingOut=true;
   idleOpen=false;closeSheet();clearTimeout(idleT);clearInterval(cd);
+  clearLastActive();
   showLoading('Signing out…');
   try{await sb.auth.signOut()}catch(e){}
+  try{if(navigator.credentials&&navigator.credentials.preventSilentAccess)await navigator.credentials.preventSilentAccess()}catch(e){}
   resetState();
   S.introDone=true;
   history.replaceState(null,'',location.pathname+location.search);
+  signingOut=false;
   showLogin();if(msg)toast(msg);
 }
 
-/* ---------- idle timeout (5 minutes total, warns at 4m30s) ---------- */
-const IDLE_TOTAL=5*60*1000,IDLE_WARN=4.5*60*1000;
+/* ---------- idle timeout (5 minutes total, persisted across reloads/closes, warns at 4m30s) ---------- */
+const IDLE_TOTAL=5*60*1000,IDLE_WARN=4.5*60*1000,IDLE_KEY='hl-last-active';
 let idleT,cd,lastActive=Date.now();
+function readLastActive(){try{const v=+localStorage.getItem(IDLE_KEY);return Number.isFinite(v)&&v>0?v:0}catch(e){return 0}}
+function writeLastActive(ts){lastActive=ts;try{localStorage.setItem(IDLE_KEY,String(ts))}catch(e){}}
+function clearLastActive(){try{localStorage.removeItem(IDLE_KEY)}catch(e){}}
+function isSessionExpired(){const last=readLastActive();return !last||(Date.now()-last)>=IDLE_TOTAL}
+function scheduleIdle(){
+  clearTimeout(idleT);
+  if(!S.user||idleOpen)return;
+  const elapsed=Date.now()-lastActive;
+  if(elapsed>=IDLE_WARN){checkIdle();return}
+  idleT=setTimeout(checkIdle,IDLE_WARN-elapsed);
+}
 function bump(){
   clearTimeout(idleT);
-  lastActive=Date.now();
+  writeLastActive(Date.now());
   if(!S.user||idleOpen)return;
   idleT=setTimeout(checkIdle,IDLE_WARN);
 }
 function checkIdle(){
-  if(!S.user)return;
+  if(!S.user||signingOut)return;
+  const stored=readLastActive();
+  if(stored&&stored>lastActive)lastActive=stored;
   const elapsed=Date.now()-lastActive;
-  if(elapsed>=IDLE_TOTAL){
+  if(!stored||elapsed>=IDLE_TOTAL){
     clearTimeout(idleT);clearInterval(cd);
     signout('You were signed out after 5 minutes of inactivity.');
     return;
@@ -766,6 +787,13 @@ function warn(secs=30){
 ['pointerdown','touchstart','keydown','scroll'].forEach(ev=>addEventListener(ev,()=>{if(S.user&&!idleOpen)bump()},{passive:true,capture:true}));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.user)checkIdle()});
 addEventListener('focus',()=>{if(S.user)checkIdle()});
+addEventListener('pageshow',()=>{if(S.user)checkIdle()});
+addEventListener('storage',e=>{
+  if(e.key!==IDLE_KEY||!S.user)return;
+  if(!e.newValue){signout('You were signed out.');return}
+  const v=+e.newValue;if(Number.isFinite(v)&&v>lastActive){lastActive=v;scheduleIdle()}
+});
+setInterval(()=>{if(S.user)checkIdle()},15000);
 
 /* ---------- actions ---------- */
 let disputeTx=null;
@@ -1636,6 +1664,7 @@ async function finishEnroll(){
   E.timers.forEach(clearTimeout);E=null;
   $('#enroll').hidden=true;markHasAccount();
   if(needsConfirm){showLogin();toast('Confirm your email, then sign in.');return}
+  writeLastActive(Date.now());
   await enter(authUser);toast('Welcome to Harborline, '+first+'!');
 }
 const DOCS={
@@ -1708,10 +1737,25 @@ document.addEventListener('change',()=>{if(E&&!$('#enroll').hidden)refreshCond()
   }catch(e){}
   if(session&&session.user){
     markHasAccount();
+    if(isSessionExpired()){
+      clearLastActive();
+      const m=$('#spMsg');if(m)m.textContent='Session expired. Redirecting to sign in…';
+      try{await sb.auth.signOut()}catch(e){}
+      try{if(navigator.credentials&&navigator.credentials.preventSilentAccess)await navigator.credentials.preventSilentAccess()}catch(e){}
+      history.replaceState(null,'',location.pathname+location.search);
+      await minSplash;
+      render();
+      booting=false;
+      await fadeSplash();
+      toast('You were signed out after 5 minutes of inactivity.');
+      return;
+    }
+    lastActive=readLastActive();
     const m=$('#spMsg');if(m)m.textContent='Loading your accounts…';
     await Promise.all([minSplash,enter(session.user,true)]);
     booting=false;
     await fadeSplash();
+    checkIdle();
     return;
   }
   await minSplash;
