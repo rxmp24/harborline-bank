@@ -41,6 +41,16 @@ const S={
   fresh:true,since:T.getFullYear(),failed:0,lockUntil:0,introDone:false,sessionAt:null
 };
 try{if(localStorage.getItem('hl-intro')==='1'||localStorage.getItem('hl-has-account')==='1'||localStorage.getItem('hl-user'))S.introDone=true}catch(e){}
+const isDark=()=>document.documentElement.dataset.theme==='dark'||(document.documentElement.dataset.theme!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);
+function applyTheme(mode){
+  if(mode==='dark'||mode==='light'){
+    document.documentElement.dataset.theme=mode;
+    try{localStorage.setItem('hl-theme',mode)}catch(e){}
+  }
+  const m=$('meta[name="theme-color"]');
+  if(m)m.content=isDark()?'#081015':'#0A5E6E';
+}
+try{const savedTheme=localStorage.getItem('hl-theme');if(savedTheme==='dark'||savedTheme==='light')applyTheme(savedTheme);else applyTheme()}catch(e){}
 function markHasAccount(){S.introDone=true;try{localStorage.setItem('hl-intro','1');localStorage.setItem('hl-has-account','1')}catch(e){}}
 let booting=true;
 function showLoading(msg,busy=true){
@@ -109,6 +119,7 @@ async function loadUserData(authUser){
   S.user={name:prof.full_name||u.user_metadata?.full_name||'Customer',first:prof.first_name||u.user_metadata?.first_name||'Customer',username:prof.username||u.user_metadata?.username||''};
   S.hide=!!prof.hide_balances;
   S.prefs={...defaultPrefs(),...(prof.prefs||{})};
+  if(S.prefs.theme==='dark'||S.prefs.theme==='light')applyTheme(S.prefs.theme);
   S.since=prof.member_since||T.getFullYear();
   S.sessionAt=S.sessionAt||new Date();
   S.a={};
@@ -311,7 +322,7 @@ Screens.acct=id=>{
   return{title:a.name,parent:'home',tab:'home',after:()=>{S.flt='all';S.q='';drawTx(id)},html:`
   <div class="acct-head">${head}</div>
   <div class="sec" style="margin-top:16px">
-    <label class="in" style="display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:0 12px">${ic('search','sm')}<input id="q" placeholder="Search transactions" aria-label="Search transactions" style="border:0;background:none;flex:1;min-width:0;min-height:46px;outline:none"></label>
+    <label class="in search-in">${ic('search','sm')}<input id="q" placeholder="Search transactions" aria-label="Search transactions"></label>
     <div class="seg" role="group" aria-label="Filter"><button data-act="flt" data-a="all" aria-pressed="true">All</button><button data-act="flt" data-a="in" aria-pressed="false">Money in</button><button data-act="flt" data-a="out" aria-pressed="false">Money out</button><button data-act="flt" data-a="pend" aria-pressed="false">Pending</button></div>
     <div id="txl" data-acct="${id}"></div></div>`};
 };
@@ -425,14 +436,18 @@ Screens.cards=()=>{
   return{title:'Cards',tab:'cards',html:`${cc?`<div class="seg" role="group" aria-label="Card"><button data-act="ctab" data-a="debit" aria-pressed="${tab==='debit'}">Debit ••${S.card.last4}</button><button data-act="ctab" data-a="cc" aria-pressed="${tab==='cc'}">Rewards ••${cc.last4}</button></div>`:''}<div style="margin-top:14px">${tab==='debit'?deb:cre}</div>`};
 };
 
-Screens.more=()=>({title:'More',tab:'more',html:`
+Screens.more=()=>{
+  const dark=isDark();
+  return{title:'More',tab:'more',html:`
   <div class="card pc" style="display:flex;align-items:center;gap:14px"><span class="av br" style="width:52px;height:52px;font-size:18px;--h:195">${esc(S.user.name.split(' ').map(w=>w[0]).join('').slice(0,2))}</span><span class="t"><b style="font-size:17px">${esc(S.user.name)}</b><small>Member since ${S.since}</small></span></div>
   <div class="card" style="margin-top:14px">
     ${[['security','shield','Alerts & security','Sign-in, passwords, alert rules'],['statements','doc','Statements','Monthly summaries'],['atm','pin','ATMs & branches','Find one near a ZIP code'],['help','help','Help & contact','Call us or send a message']].map(([g,i,t,d])=>`<button class="item" data-go="${g}"><span class="av br">${ic(i,'sm')}</span><span class="t"><b>${t}</b><small>${d}</small></span>${ic('chev','chev sm')}</button>`).join('')}
     ${isStandalone()?'':`<button class="item" id="instMore" data-act="installApp"><span class="av br">${ic('install','sm')}</span><span class="t"><b>Install app</b><small>Add Harborline to your home screen</small></span>${ic('chev','chev sm')}</button>`}
-    <div class="setrow"><span class="t"><b>Hide balances</b><small>Mask amounts on screen</small></span><button class="sw" role="switch" aria-checked="${S.hide}" aria-label="Hide balances" data-act="hide"></button></div></div>
+    <div class="setrow"><span class="av br">${ic(dark?'moon':'sun','sm')}</span><span class="t"><b>Dark mode</b><small>${dark?'Dark theme active':'Light theme active'}</small></span><button class="sw" role="switch" aria-checked="${dark}" aria-label="Dark mode" data-act="toggleTheme"></button></div>
+    <div class="setrow"><span class="av br">${ic(S.hide?'eyeoff':'eye','sm')}</span><span class="t"><b>Hide balances</b><small>Mask amounts on screen</small></span><button class="sw" role="switch" aria-checked="${S.hide}" aria-label="Hide balances" data-act="hide"></button></div></div>
   <button class="btn ghost" style="margin-top:14px" data-act="signout">${ic('out','sm')} Sign out</button>
-  <p class="note center">Harborline Bank · Online &amp; Mobile Banking</p>`});
+  <p class="note center">Harborline Bank · Online &amp; Mobile Banking</p>`};
+};
 
 Screens.alerts=()=>({title:'Notifications',parent:'home',tab:'home',html:`
   <div class="sech"><span>${unread()} unread</span><button data-act="readAll">Mark all read</button></div>
@@ -636,6 +651,14 @@ const ACT={
       <div class="btns"><button class="btn" data-act="close">Done</button></div>`);
   },
   done:()=>{closeSheet();render()},
+  toggleTheme:async()=>{
+    const prev=isDark()?'dark':'light',next=prev==='dark'?'light':'dark';
+    applyTheme(next);S.prefs.theme=next;render();
+    if(S.uid){
+      const {error}=await sb.from('profiles').update({prefs:S.prefs,updated_at:new Date().toISOString()}).eq('id',S.uid);
+      if(error){applyTheme(prev);S.prefs.theme=prev;render();toast(errMsg(error,'Could not save theme preference.'))}
+    }
+  },
   hide:async()=>{
     const prev=S.hide;S.hide=!S.hide;render();
     if(S.uid){
