@@ -601,7 +601,7 @@ Screens.acct=id=>{
       <div class="btns"><button class="btn sm" data-act="payCard" style="flex:none">Make a payment</button></div>`
     :`<div class="acct-top"><small>Available balance</small><button type="button" class="eye-pill sub" data-act="hide" aria-label="${S.hide?'Show':'Hide'} balances">${ic(S.hide?'eyeoff':'eye','sm')}</button></div><div class="big num">${moneyA(a,a.avail)}</div>
       <div class="mini num"><div><b>${moneyA(a,a.bal)}</b>Current balance</div>${a.apy?`<div><b>${a.apy}%</b>APY</div>`:''}</div>
-      <div class="btns" style="flex-wrap:wrap"><button class="btn sm" data-go="transfer" style="flex:none">${a.cur==='EUR'?'Convert':'Transfer'}</button>${a.cur==='EUR'?`<button class="btn sm" data-go="wireintl" style="flex:none">Send euros</button>`:''}<button class="btn sm ghost" data-act="nums" style="flex:none">${S.showNums?'Hide':'Show'} account numbers</button></div>
+      <div class="btns" style="flex-wrap:wrap"><button class="btn sm" data-go="transfer" style="flex:none">${a.cur==='EUR'?'Convert':'Transfer'}</button>${a.cur==='EUR'?`<button class="btn sm" data-act="sendEur" style="flex:none">Send euros</button>`:''}<button class="btn sm ghost" data-act="nums" style="flex:none">${S.showNums?'Hide':'Show'} account numbers</button></div>
       ${S.showNums?(a.cur==='EUR'?`<dl class="rcpt-rows" style="margin-top:10px"><div><dt>IBAN</dt><dd class="num"><span>${fmtIban(a.iban)}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(a.iban)}" aria-label="Copy IBAN">${ic('copy','sm')}</button></dd></div><div><dt>BIC</dt><dd class="num"><span>${a.bic}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(a.bic)}" aria-label="Copy BIC">${ic('copy','sm')}</button></dd></div><div><dt>Account holder</dt><dd>${esc(S.user.name)}</dd></div></dl><p class="note">Use these details to receive SEPA payments.</p>`:`<dl class="rcpt-rows" style="margin-top:10px"><div><dt>Account</dt><dd class="num"><span>${a.acct}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(a.acct)}" aria-label="Copy account number">${ic('copy','sm')}</button></dd></div><div><dt>Routing</dt><dd class="num"><span>${a.routing}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(a.routing)}" aria-label="Copy routing number">${ic('copy','sm')}</button></dd></div></dl><p class="note">Use these numbers for direct deposit and ACH transfers.</p>`):''}`;
   return{title:a.name,parent:'home',tab:'home',after:()=>{S.flt='all';S.q='';drawTx(id)},html:`
   <div class="acct-head">${head}</div>
@@ -1524,7 +1524,7 @@ function intlAcctOk(v,cc){
 
 /* form helpers */
 const FI=(id,l,o={})=>`<label class="f" for="${id}">${l}</label><input id="${id}" class="in" autocomplete="off" ${o.m?`maxlength="${o.m}"`:''} ${o.i?`inputmode="${o.i}"`:''} ${o.p?`placeholder="${o.p}"`:''}>${o.h?`<p class="fh">${o.h}</p>`:''}`;
-const FS=(id,l,o)=>`<label class="f" for="${id}">${l}</label><select id="${id}" class="in">${o.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>`;
+const FS=(id,l,o,sel)=>`<label class="f" for="${id}">${l}</label><select id="${id}" class="in">${o.map(([v,t])=>`<option value="${esc(v)}"${sel!==undefined&&String(v)===String(sel)?' selected':''}>${esc(t)}</option>`).join('')}</select>`;
 const SEC=t=>`<div class="sec" style="margin-top:22px"><h2>${t}</h2></div>`;
 const fromOpts=ids=>own(ids).map(i=>[i,`${nm(S.a[i])} · ${fa(S.a[i],S.a[i].avail)}`]);
 const savedSel=type=>{const l=S.payto.filter(r=>r.type===type);return l.length?FS('w-saved','Send to',[['','New recipient'],...l.map(r=>[r.id,r.name+(r.bank?' · '+r.bank:'')])]):''};
@@ -1532,12 +1532,12 @@ const warnBox=`<div class="banner">${ic('warn','sm')}<span>Wires can't be revers
 
 Screens.sendmoney=()=>({title:'Send money',parent:'move',tab:'move',html:`
   <div class="card">
-    ${[['send','send','Harborline Send','To friends and family with an email or mobile number. Usually within minutes. No fee.'],
-       ['ach','swap','Bank transfer (ACH)','To an account at another U.S. bank. 1 to 3 business days. No fee.'],
-       ['wireus','bank','Domestic wire','To any U.S. bank, same business day. $25 fee.'],
-       ['wireintl','globe','International transfer','To banks in 16 countries. Send US dollars or euros. From $45.']]
+    ${[['send','send','Harborline Send','To friends and family with an email or mobile number (USD). Usually within minutes. No fee.'],
+       ['ach','swap','Bank transfer (ACH)','To an account at another U.S. bank (USD). 1 to 3 business days. No fee.'],
+       ['wireus','bank','Domestic wire','To any U.S. bank (USD), same business day. $25 fee.'],
+       ['wireintl','globe','International transfer','To banks in 16 countries. Send USD or EUR via SEPA or SWIFT.']]
       .map(([g,i,t,d])=>`<button class="item" data-go="${g}"><span class="av br">${ic(i,'sm')}</span><span class="t"><b>${t}</b><small class="wrap">${d}</small></span>${ic('chev','chev sm')}</button>`).join('')}</div>
-  ${S.a.eur?'':`<div class="sec"><h2>Sending to Europe?</h2><div class="card"><button class="item" data-act="openEur"><span class="av br">${ic('globe','sm')}</span><span class="t"><b>Open a Euro account</b><small class="wrap">Hold euros and send free SEPA transfers within Europe.</small></span>${ic('chev','chev sm')}</button></div></div>`}`});
+  ${S.a.eur?`<div class="sec"><h2>Euro account</h2><div class="card"><button class="item" data-act="sendEur"><span class="av br">${ic('globe','sm')}</span><span class="t"><b>Send Euros (SEPA / SWIFT)</b><small class="wrap">Available ${fe(S.a.eur.avail)} · Free SEPA in Eurozone or EUR SWIFT wire worldwide.</small></span>${ic('chev','chev sm')}</button></div></div>`:`<div class="sec"><h2>Sending to Europe?</h2><div class="card"><button class="item" data-act="openEur"><span class="av br">${ic('globe','sm')}</span><span class="t"><b>Open a Euro account</b><small class="wrap">Hold euros and send free SEPA transfers within Europe.</small></span>${ic('chev','chev sm')}</button></div></div>`}`});
 
 /* ----- ACH ----- */
 Screens.ach=()=>({title:'Bank transfer',parent:'sendmoney',tab:'move',after:()=>{bindAmt();wChg()},html:`<div id="wf" data-kind="ach">
@@ -1579,8 +1579,11 @@ Screens.wireus=()=>({title:'Domestic wire',parent:'sendmoney',tab:'move',after:(
   <button class="btn" data-act="wireReview" data-a="wireus">Review wire</button></div>`});
 
 /* ----- international ----- */
-Screens.wireintl=()=>({title:'International transfer',parent:'sendmoney',tab:'move',after:()=>{bindAmt();wChg()},html:`<div id="wf" data-kind="wireintl">
-  ${FS('w-from','From',fromOpts(['chk','sav','eur']))}
+Screens.wireintl=()=>{
+  const pre=S.prefill||{};S.prefill=null;
+  const fromDef=pre.from&&S.a[pre.from]?pre.from:undefined;
+  return{title:'International transfer',parent:'sendmoney',tab:'move',after:()=>{bindAmt();wChg()},html:`<div id="wf" data-kind="wireintl">
+  ${FS('w-from','From',fromOpts(['chk','sav','eur']),fromDef)}
   ${savedSel('intl')}
   ${SEC('Recipient')}
   ${FS('w-country','Country',[['','Select a country'],...Object.entries(CT).map(([k,v])=>[k,v[0]])])}
@@ -1599,13 +1602,13 @@ Screens.wireintl=()=>({title:'International transfer',parent:'sendmoney',tab:'mo
   <label class="cb"><input type="checkbox" id="w-save"><span>Save this recipient</span></label>
   <div class="card pc" id="wq" style="margin-top:16px"></div>
   ${warnBox}<p class="err" id="err" role="alert"></p>
-  <button class="btn" data-act="wireReview" data-a="wireintl">Review transfer</button></div>`});
+  <button class="btn" data-act="wireReview" data-a="wireintl">Review transfer</button></div>`};
+};
 
 /* ----- quotes ----- */
 function intlQuote(){
-  const F=S.a[gv('w-from')]||S.a.chk||S.a.sav,fc=cu(F),info=CT[gv('w-country')],cur=gv('w-cur')||'USD',a=amt();
+  const F=S.a[gv('w-from')]||S.a.chk||S.a.sav,fc=cu(F),info=CT[gv('w-country')],cur=gv('w-cur')||(fc==='EUR'?'EUR':'USD'),a=amt();
   const eu=!!(info&&info[2]),sepa=fc==='EUR'&&cur==='EUR'&&eu,q={F,fc,cur,sepa,a,eu};
-  if(fc==='EUR'&&info&&!eu)q.err='Euro accounts send to countries that use the euro. For other countries, choose a US dollar account.';
   q.our=!sepa&&gv('w-fee')==='OUR';
   q.fee=sepa?0:fc==='USD'?45+(q.our?15:0):40+(q.our?13:0);
   q.conv=fc==='USD'&&cur==='EUR';
@@ -1634,7 +1637,7 @@ function drawQuote(){
       +(q.conv?qrow('Converted amount',fm(q.debit)):'')
       +qrow('Transfer fee',q.sepa?'Free':fc$(q.fc,q.fee))
       +qrow('Total from your account',fc$(q.fc,q.total),1)
-      +`<p class="fh" style="margin-top:8px">${q.sepa?`SEPA transfer. Arrives ${dLong(addBiz(T,1))}.`:`Typically arrives ${dShort(addBiz(T,1))} to ${dShort(addBiz(T,3))}. Other banks on the way may deduct their own fees.`}${q.conv?' Indicative rate including a 0.5% Harborline margin.':''}</p>`;
+      +`<p class="fh" style="margin-top:8px">${q.sepa?`SEPA transfer · Free. Arrives ${dLong(addBiz(T,1))}.`:`${q.cur==='EUR'?'SWIFT international wire in EUR. ':''}Typically arrives ${dShort(addBiz(T,1))} to ${dShort(addBiz(T,3))}. Other banks on the way may deduct their own fees.`}${q.conv?' Indicative rate including a 0.5% Harborline margin.':''}</p>`;
   }else{
     const q=usQuote(kind);
     if(isNaN(q.a)||q.a<=0){el.innerHTML=`<p class="hint" style="text-align:left">Enter an amount to see the fee and delivery date.</p>`;return}
@@ -1651,6 +1654,7 @@ function wChg(){
     const cur=cs.value,sepa=fc==='EUR'&&cur==='EUR'&&eu,cc=gv('w-country');
     $('#cur').textContent=cur==='EUR'?'€':'$';
     $('[data-w=bic]').hidden=sepa;$('[data-w=fee]').hidden=sepa;
+    const feSel=$('#w-fee');if(feSel&&feSel.options[1])feSel.options[1].text=fc==='EUR'?'I pay all fees · +€13':'I pay all fees · +$15';
     const iban=info&&info[3],ar=INTL_ACCT[cc],pr=INTL_POST[cc];
     const lab=$('label[for=w-acct]');lab.textContent=iban?'IBAN':(cc==='MX'?'CLABE number':'Account number');
     $('#w-acct').placeholder=iban?(cc==='DE'?'DE89 3704 0044 0532 0130 00':cc+'00 0000 0000 0000'):(ar?ar[2]:'');
@@ -1757,6 +1761,7 @@ async function finishSend(kind,Q,f,name,last4){
 /* ----- euro account ----- */
 Object.assign(ACT,{
   wireReview:d=>reviewSend(d.a),
+  sendEur:()=>{S.prefill={from:'eur'};if(location.hash==='#wireintl')render();else location.hash='#wireintl'},
   openEur:()=>openSheet(`${sh('Open a Euro account')}<p class="hint" style="text-align:left">Hold euros, receive SEPA payments and send euros across Europe.</p>
     <dl class="kv"><div><dt>Monthly fee</dt><dd>$0</dd></div><div><dt>Receive SEPA payments</dt><dd>Free</dd></div><div><dt>Send SEPA payments</dt><dd>Free</dd></div><div><dt>Convert USD and EUR</dt><dd>Harborline rate · 0.5% margin</dd></div></dl>
     <p class="note">Includes an IBAN. Fund it by converting from a US dollar account.</p>
