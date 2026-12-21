@@ -786,7 +786,7 @@ const ACT={
     }
     if(isIos()){
       openSheet(`${sh('Install Harborline')}
-        <div class="ios-app"><img src="./icons/icon-192.png" alt="Harborline icon"><span class="t"><b>Harborline Bank</b><small>Opens full-screen from your home screen</small></span></div>
+        <div class="ios-app"><img src="./icons/icon-192.png?v=11" alt="Harborline icon"><span class="t"><b>Harborline Bank</b><small>Opens full-screen from your home screen</small></span></div>
         <div class="ios-steps">
           <div class="ios-step"><span class="num-b">1</span><span class="ic-box">${ic('share')}</span><span class="t"><b>Tap the Share button</b><small>In Safari's bottom toolbar</small></span></div>
           <div class="ios-step"><span class="num-b">2</span><span class="ic-box">${ic('addhome')}</span><span class="t"><b>Tap Add to Home Screen</b><small>Then tap <b>Add</b> in the top-right corner</small></span></div>
@@ -796,7 +796,7 @@ const ACT={
       return;
     }
     openSheet(`${sh('Install Harborline')}
-      <div class="ios-app"><img src="./icons/icon-192.png" alt="Harborline icon"><span class="t"><b>Harborline Bank</b><small>Launch directly without opening your browser</small></span></div>
+      <div class="ios-app"><img src="./icons/icon-192.png?v=11" alt="Harborline icon"><span class="t"><b>Harborline Bank</b><small>Launch directly without opening your browser</small></span></div>
       <div class="ios-steps">
         <div class="ios-step"><span class="num-b">1</span><span class="ic-box">${ic('globe')}</span><span class="t"><b>Open in Chrome, Edge, or Safari</b><small>Make sure you're on the hosted HTTPS link</small></span></div>
         <div class="ios-step"><span class="num-b">2</span><span class="ic-box">${ic('install')}</span><span class="t"><b>Select Install app</b><small>Click the install icon in the address bar or browser menu</small></span></div>
