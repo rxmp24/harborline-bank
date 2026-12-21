@@ -729,8 +729,8 @@ Screens.more=()=>{
 };
 
 Screens.alerts=()=>({title:'Notifications',parent:'home',tab:'home',html:`
-  <div class="sech"><span>${unread()} unread</span><button data-act="readAll">Mark all read</button></div>
-  <div class="card">${S.alerts.map(a=>`<div class="item" style="align-items:flex-start">${a.read?'<span class="dot" style="background:transparent"></span>':'<span class="dot" style="margin-top:7px"></span>'}<span class="t"><b style="white-space:normal">${esc(a.title)}</b><small class="wrap">${esc(a.body)}</small><small>${dShort(a.t)}</small></span></div>`).join('')}</div>`});
+  <div class="sech"><span>${unread()} unread</span>${unread()?`<button data-act="readAll">Mark all read</button>`:''}</div>
+  <div class="card">${S.alerts.length?S.alerts.map(a=>`<div class="item" style="align-items:flex-start">${a.read?'<span class="dot" style="background:transparent"></span>':'<span class="dot" style="margin-top:7px"></span>'}<span class="t"><b style="white-space:normal">${esc(a.title)}</b><small class="wrap">${esc(a.body)}</small><small>${dShort(a.t)}</small></span></div>`).join(''):`<div class="item"><span class="t"><b>No notifications yet</b><small class="wrap">Account alerts and transfer notices will appear here.</small></span></div>`}</div>`});
 
 Screens.security=()=>{
   const p=S.prefs,pks=S.passkeys||[];
@@ -778,13 +778,23 @@ Screens.help=()=>({title:'Help & contact',parent:'more',tab:'more',html:`
 
 /* ---------- render shell ---------- */
 const PARENT_TABS=[['home','home','Home'],['move','move','Move'],['cards','card','Cards'],['more','more','More']];
+let curRoute='',alertsViewed=false;
 function render(){
   if(!idleOpen)closeSheet();
   if(E&&!$('#enroll').hidden)return;
-  if(!S.user){S.introDone?showLogin():showIntro();return}
+  if(!S.user){curRoute='';alertsViewed=false;S.introDone?showLogin():showIntro();return}
   if(!booting)hideLoading();
   $('#login').hidden=true;$('#enroll').hidden=true;$('#shell').hidden=false;
   const r=location.hash.slice(1)||'home';
+  if(curRoute==='alerts'&&r!=='alerts'&&alertsViewed){
+    alertsViewed=false;
+    S.alerts.forEach(a=>a.read=true);
+  }
+  curRoute=r;
+  if(r==='alerts'&&unread()>0){
+    alertsViewed=true;
+    if(S.uid)sb.from('alerts').update({is_read:true}).eq('user_id',S.uid).eq('is_read',false).then(()=>{},()=>{});
+  }
   let sc;
   if(r.startsWith('acct-'))sc=Screens.acct(r.slice(5));
   else sc=(Object.hasOwn(Screens,r)&&r!=='acct'?Screens[r]:Screens.home)();
