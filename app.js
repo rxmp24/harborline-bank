@@ -602,7 +602,7 @@ Screens.acct=id=>{
     :`<div class="acct-top"><small>Available balance</small><button type="button" class="eye-pill sub" data-act="hide" aria-label="${S.hide?'Show':'Hide'} balances">${ic(S.hide?'eyeoff':'eye','sm')}</button></div><div class="big num">${moneyA(a,a.avail)}</div>
       <div class="mini num"><div><b>${moneyA(a,a.bal)}</b>Current balance</div>${a.apy?`<div><b>${a.apy}%</b>APY</div>`:''}</div>
       <div class="btns" style="flex-wrap:wrap"><button class="btn sm" data-go="transfer" style="flex:none">${a.cur==='EUR'?'Convert':'Transfer'}</button>${a.cur==='EUR'?`<button class="btn sm" data-go="wireintl" style="flex:none">Send euros</button>`:''}<button class="btn sm ghost" data-act="nums" style="flex:none">${S.showNums?'Hide':'Show'} account numbers</button></div>
-      ${S.showNums?(a.cur==='EUR'?`<dl class="kv" style="margin-top:10px"><div><dt>IBAN</dt><dd class="num">${fmtIban(a.iban)}</dd></div><div><dt>BIC</dt><dd class="num">${a.bic}</dd></div><div><dt>Account holder</dt><dd>${esc(S.user.name)}</dd></div></dl><p class="note">Use these details to receive SEPA payments.</p>`:`<dl class="kv" style="margin-top:10px"><div><dt>Account</dt><dd class="num">${a.acct}</dd></div><div><dt>Routing</dt><dd class="num">${a.routing}</dd></div></dl><p class="note">Use these numbers for direct deposit and ACH transfers.</p>`):''}`;
+      ${S.showNums?(a.cur==='EUR'?`<dl class="rcpt-rows" style="margin-top:10px"><div><dt>IBAN</dt><dd class="num"><span>${fmtIban(a.iban)}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(a.iban)}" aria-label="Copy IBAN">${ic('copy','sm')}</button></dd></div><div><dt>BIC</dt><dd class="num"><span>${a.bic}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(a.bic)}" aria-label="Copy BIC">${ic('copy','sm')}</button></dd></div><div><dt>Account holder</dt><dd>${esc(S.user.name)}</dd></div></dl><p class="note">Use these details to receive SEPA payments.</p>`:`<dl class="rcpt-rows" style="margin-top:10px"><div><dt>Account</dt><dd class="num"><span>${a.acct}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(a.acct)}" aria-label="Copy account number">${ic('copy','sm')}</button></dd></div><div><dt>Routing</dt><dd class="num"><span>${a.routing}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(a.routing)}" aria-label="Copy routing number">${ic('copy','sm')}</button></dd></div></dl><p class="note">Use these numbers for direct deposit and ACH transfers.</p>`):''}`;
   return{title:a.name,parent:'home',tab:'home',after:()=>{S.flt='all';S.q='';drawTx(id)},html:`
   <div class="acct-head">${head}</div>
   <div class="sec" style="margin-top:16px">
@@ -613,7 +613,7 @@ Screens.acct=id=>{
 function drawTx(id){
   const el=$('#txl');if(!el)return;
   const q=S.q.toLowerCase();
-  const l=(S.tx[id]||[]).filter(t=>(!q||t.desc.toLowerCase().includes(q)||CAT[t.cat].toLowerCase().includes(q))&&(S.flt==='all'||(S.flt==='in'&&t.amt>0)||(S.flt==='out'&&t.amt<0)||(S.flt==='pend'&&t.pending)))
+  const l=(S.tx[id]||[]).filter(t=>(!q||t.desc.toLowerCase().includes(q)||(CAT[t.cat]||'').toLowerCase().includes(q))&&(S.flt==='all'||(S.flt==='in'&&t.amt>0)||(S.flt==='out'&&t.amt<0)||(S.flt==='pend'&&t.pending)))
     .sort((x,y)=>y.date-x.date||y.id-x.id);
   el.innerHTML=groupTx(l);
   $$('.seg [data-act=flt]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.a===S.flt));
@@ -627,13 +627,12 @@ Screens.move=()=>({title:'Move money',tab:'move',html:`
 Screens.transfer=()=>{
   const pre=S.prefill||{};S.prefill=null;
   const have=own(['chk','sav','eur','cc']);
-  if(have.length<2)return{title:'Transfer',parent:'move',tab:'move',html:`<div class="card pc"><b>You need two accounts to transfer</b><p class="hint" style="text-align:left;margin-top:6px">Open a second Harborline account to move money between your own accounts. You can still send money, pay bills and deposit checks.</p></div>`};
+  if(have.length<2)return{title:'Transfer',parent:'move',tab:'move',html:`<div class="card pc"><b>You need two accounts to transfer</b><p class="hint" style="text-align:left;margin-top:6px">Open a second Harborline account to move money between your own accounts. You can still send money, pay bills and deposit checks.</p>${S.a.eur?'':`<button class="btn sm" style="margin-top:14px" data-act="openEur">Open a Euro account</button>`}</div>`};
   const from=pre.from||have[0],to=pre.to||(from!=='sav'&&have.includes('sav')?'sav':have.find(i=>i!==from));
   return{title:'Transfer',parent:'move',tab:'move',after:()=>{bindAmt();toggleWhen();fillTo(to)},html:`
   <label class="f" for="from">From</label><select id="from" class="in" data-act="fromChg">${opts(['chk','sav','eur'],from)}</select>
   <label class="f" for="to">To</label><select id="to" class="in"></select>
   <div class="amt"><span id="cur">$</span><input id="amt" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-label="Amount"></div>
-  <p class="hint">Up to $25,000 per day between your Harborline accounts</p>
   <p class="hint" id="fxn" style="text-align:center;margin-top:6px;line-height:1.5"></p>
   <label class="f" for="memo">Memo (optional)</label><input id="memo" class="in" maxlength="40" placeholder="Rent, savings goal…">
   <label class="f" for="when">When</label><select id="when" class="in" data-act="whenChg"><option value="now">Today</option><option value="later">Schedule for later</option></select>
@@ -672,11 +671,11 @@ Screens.send=()=>{
   <button class="btn" data-act="sendReview">Review payment</button>`};
 };
 let selR=null;
-function pickR(id){selR=S.recips.find(r=>r.id===id)||null;$$('#chips .chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.a===id));
+function pickR(id){selR=S.recips.find(r=>String(r.id)===String(id))||null;$$('#chips .chip').forEach(c=>c.setAttribute('aria-pressed',String(c.dataset.a)===String(id)));
   const i=$('#rinfo');if(i&&selR)i.textContent=selR.to+(selR.enrolled?'':' · Not enrolled yet. Funds wait up to 14 days for them to sign up.')}
 
 Screens.bills=()=>({title:'Pay bills',parent:'move',tab:'move',html:`
-  <div class="card">${S.payees.map(p=>`<div class="item"><span class="av br">${ic('c-'+({Electric:'bills',Internet:'bills',Rent:'home',Water:'fuel'}[p.cat]||'bills'))}</span><span class="t"><b>${esc(p.name)}</b><small>${p.scheduled?'Payment scheduled':p.ebill?`${fm(p.ebill)} due ${dShort(p.due)}`:p.cat}</small></span><button class="btn sm ghost" data-act="payBill" data-a="${p.id}">Pay</button></div>`).join('')}</div>
+  ${S.payees.length?`<div class="card">${S.payees.map(p=>`<div class="item"><span class="av br">${ic('c-'+({Electric:'bills',Internet:'bills',Rent:'home',Water:'fuel'}[p.cat]||'bills'))}</span><span class="t"><b>${esc(p.name)}</b><small>${p.scheduled?'Payment scheduled':p.ebill?`${fm(p.ebill)} due ${dShort(p.due)}`:p.cat}</small></span><button class="btn sm ghost" data-act="payBill" data-a="${p.id}">Pay</button></div>`).join('')}</div>`:`<div class="card pc hint">No payees yet. Add a company or person below to schedule a bill payment.</div>`}
   <button class="btn ghost" style="margin-top:12px" data-act="newPayee">${ic('plus','sm')} Add a payee</button>
   <div class="sec"><h2>Scheduled payments</h2>${S.sched.filter(s=>s.kind==='Bill').length?`<div class="card">${S.sched.filter(s=>s.kind==='Bill').map(s=>`<div class="item"><span class="t"><b>${esc(s.title)}</b><small>Arrives ${dShort(s.date)}</small></span><span class="r num"><b>${fm(s.amt)}</b><button data-act="cancel" data-a="${s.id}" style="color:var(--bad);font-size:13px;font-weight:600">Cancel</button></span></div>`).join('')}</div>`:'<div class="card pc hint">No scheduled bill payments.</div>'}</div>
   <p class="note">Electronic payments usually arrive in 1 to 2 business days. Choose a date at least 2 business days before it is due.</p>`});
@@ -751,7 +750,7 @@ Screens.security=()=>{
 };
 
 Screens.statements=()=>({title:'Statements',parent:'more',tab:'more',html:`
-  <label class="f" for="sa" style="margin-top:6px">Account</label><select id="sa" class="in" data-act="stmtAcct">${opts(['chk','sav','cc'],'chk')}</select>
+  <label class="f" for="sa" style="margin-top:6px">Account</label><select id="sa" class="in" data-act="stmtAcct">${opts(['chk','sav','eur','cc'],'chk')}</select>
   <div class="card" id="stl" style="margin-top:14px"></div>`,after:()=>drawStmt()});
 function drawStmt(){
   const id=$('#sa').value,el=$('#stl');
@@ -1180,16 +1179,18 @@ const ACT={
   },
   payCard:()=>{S.prefill={from:'chk',to:'cc'};location.hash='#transfer'},
   travel:()=>openSheet(`${sh('Travel notice')}<label class="f" for="td">Destination</label><input id="td" class="in" maxlength="40" placeholder="Lisbon, Portugal"><label class="f" for="t1">From</label><input id="t1" type="date" class="in" min="${iso(T)}" value="${iso(T)}"><label class="f" for="t2">To</label><input id="t2" type="date" class="in" min="${iso(T)}" value="${iso(addDays(T,7))}"><p class="err" id="err" role="alert"></p><button class="btn" data-act="saveTravel">Save notice</button>`),
-  saveTravel:async()=>{const d=$('#td').value.trim(),a=$('#t1').value,b=$('#t2').value;
-    if(!d){setErr('Enter where you are going.');return}if(!a||!b||b<a){setErr('The end date must be on or after the start date.');return}
+  saveTravel:async(d,el)=>{const td=$('#td'),n=td.value.trim(),a=$('#t1').value,b=$('#t2').value;
+    if(!n||n.length<2){setErr('Invalid format: Enter a valid destination.');td.focus();return}if(!a||!b||b<a){setErr('The end date must be on or after the start date.');return}
+    if(el){el.disabled=true;el.textContent='Saving…'}
     const range=dShort(fromIso(a))+' – '+dShort(fromIso(b));
-    const {error}=await sb.from('travel_notices').insert({user_id:S.uid,destination:d,date_from:a,date_to:b,range_label:range});
-    if(error){setErr(error.message);return}
+    const {error}=await sb.from('travel_notices').insert({user_id:S.uid,destination:n,date_from:a,date_to:b,range_label:range});
+    if(error){if(el){el.disabled=false;el.textContent='Save notice'}setErr(error.message);return}
     await loadUserData();closeSheet();render();toast('Travel notice saved')},
   lost:()=>openSheet(`${sh('Report lost or stolen')}<p class="hint" style="text-align:left">We'll lock debit card ••${S.card.last4} right away and order a replacement. It arrives in 5 to 7 business days.</p><div class="btns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn danger" data-act="lostOk">Lock and replace</button></div>`),
-  lostOk:async()=>{
+  lostOk:async(d,el)=>{
+    if(el){el.disabled=true;el.textContent='Locking…'}
     const {error}=await sb.from('cards').update({locked:true,replaced:true}).eq('user_id',S.uid).eq('card_type','debit');
-    if(error){toast('Could not lock card. Try again.');return}
+    if(error){if(el){el.disabled=false;el.textContent='Lock and replace'}toast('Could not lock card. Try again.');return}
     await insertAlert('Card replacement ordered','Debit card ••'+S.card.last4+' is locked. A new card arrives in 5 to 7 business days.');
     await loadUserData();closeSheet();render();toast('Card locked. Replacement ordered.')},
   pref:async d=>{
@@ -1295,10 +1296,11 @@ const ACT={
   dispute:d=>{const t=(S.tx[d.a]||[]).find(x=>String(x.id)===String(d.i));if(!t)return;
     disputeTx={id:t.id,desc:t.desc,amt:t.amt};
     openSheet(`${sh('Dispute a charge')}<p class="hint" style="text-align:left">${esc(t.desc)} · ${fm(Math.abs(t.amt))}</p><label class="f" for="rs">What happened?</label><select id="rs" class="in"><option>I don't recognize this charge</option><option>I was charged twice</option><option>Wrong amount</option><option>I cancelled but was still charged</option></select><div class="btns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" data-act="disputeOk">Submit</button></div>`)},
-  disputeOk:async()=>{
+  disputeOk:async(d,el)=>{
+    if(el){el.disabled=true;el.textContent='Submitting…'}
     const c=code('DS'),rs=$('#rs')?$('#rs').value:'Dispute';
     const {error}=await sb.from('support_messages').insert({user_id:S.uid,kind:'dispute',topic:rs,body:(disputeTx?disputeTx.desc+' · '+fm(Math.abs(disputeTx.amt)):'Disputed charge'),case_ref:c,transaction_id:disputeTx?disputeTx.id:null});
-    if(error){toast(errMsg(error,'Could not submit dispute. Please try again.'));return}
+    if(error){if(el){el.disabled=false;el.textContent='Submit'}toast(errMsg(error,'Could not submit dispute. Please try again.'));return}
     await insertAlert('Dispute opened','Case '+c+' is open. We\'ll update you within 10 business days.');
     await loadUserData();closeSheet();render();toast('Dispute opened · '+c)},
   stmtAcct:()=>drawStmt(),
@@ -1309,13 +1311,14 @@ const ACT={
     const out=r2(list.filter(t=>t.amt<0).reduce((n,t)=>n-t.amt,0));
     const close=r2(a.bal||0),open=r2(close-(inn-out));
     openSheet(`${sh(dt.toLocaleDateString('en-US',{month:'long',year:'numeric'}))}<p class="hint" style="text-align:left">${esc(nm(a))}</p><dl class="kv"><div><dt>Opening balance</dt><dd class="num">${fa(a,open)}</dd></div><div><dt>${d.a==='cc'?'Payments & credits':'Deposits'}</dt><dd class="num">${fa(a,inn)}</dd></div><div><dt>${d.a==='cc'?'Purchases':'Withdrawals'}</dt><dd class="num">${fa(a,out)}</dd></div><div><dt>Closing balance</dt><dd class="num">${fa(a,close)}</dd></div></dl><p class="note">Monthly statement summary for ${esc(nm(a))}.</p>`)},
-  zip:()=>{const z=$('#zip').value.trim();if(!/^\d{5}$/.test(z)){setErr('Enter a 5-digit ZIP code.');return}setErr('');
-    const names=['Market Street Branch','Riverside Plaza ATM','Harbor Grocery ATM','Union Station ATM','Westgate Branch'];const k=+z%5;
+  zip:()=>{const z=$('#zip').value.trim();if(!zipUsOk(z)){setErr('Invalid format: Enter a valid 5-digit U.S. ZIP code.');return}setErr('');
+    const names=['Market Street Branch','Riverside Plaza ATM','Harbor Grocery ATM','Union Station ATM','Westgate Branch'];const k=+z.slice(0,5)%5;
     $('#zl').innerHTML=`<div class="card">${[0,1,2,3].map(i=>{const n=names[(k+i)%5],br=n.includes('Branch');return `<div class="item"><span class="av br">${ic('pin','sm')}</span><span class="t"><b>${n}</b><small>${(0.3+i*0.7+k*0.1).toFixed(1)} mi · ${br?'Open 9 to 5':'Open 24 hours'} · No fee</small></span><a href="https://www.google.com/maps/search/?api=1&query=ATM+near+${z}" target="_blank" rel="noopener" class="btn sm ghost" style="text-decoration:none">Map</a></div>`}).join('')}</div>`},
   copy:d=>{(navigator.clipboard?navigator.clipboard.writeText(d.a):Promise.reject()).then(()=>toast('Copied')).catch(()=>toast('Copy it manually: '+d.a))},
-  msg:async()=>{const m=$('#msg').value.trim(),topic=$('#sub').value;if(m.length<5){setErr('Write a short message first.');return}
+  msg:async(d,el)=>{const m=$('#msg').value.trim(),topic=$('#sub').value;if(m.length<5){setErr('Write a short message first.');return}
+    if(el){el.disabled=true;el.textContent='Sending…'}
     const {error}=await sb.from('support_messages').insert({user_id:S.uid,kind:'message',topic,body:m});
-    if(error){setErr(error.message);return}
+    if(error){if(el){el.disabled=false;el.textContent='Send message'}setErr(error.message);return}
     $('#msg').value='';setErr('');
     await insertAlert('Message received','We got your message about "'+topic+'". A specialist will reply within 1 business day.');
     await loadUserData();toast('Message sent');render()},
@@ -1354,14 +1357,17 @@ const ACT={
   /* send */
   pickR:d=>pickR(d.a),
   newR:()=>openSheet(`${sh('Add recipient')}<label class="f" for="rn">Name</label><input id="rn" class="in" maxlength="30"><label class="f" for="rc">Email or U.S. mobile number</label><input id="rc" class="in" autocapitalize="none" placeholder="name@example.com"><p class="err" id="err" role="alert"></p><button class="btn" data-act="saveR">Add recipient</button>`),
-  saveR:async()=>{const rn=$('#rn'),rc=$('#rc'),n=rn.value.trim(),c=rc.value.trim();
+  saveR:async(d,el)=>{const rn=$('#rn'),rc=$('#rc'),n=rn.value.trim(),c=rc.value.trim();
     rn.removeAttribute('aria-invalid');rc.removeAttribute('aria-invalid');
     if(!n||!nameOk(n)){rn.setAttribute('aria-invalid','true');rn.focus();return setErr('Invalid format: Enter a valid recipient name (letters only).')}
-    const d=dig(c),isEmail=/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(c),isPhone=d.length===10&&!/^[01]/.test(d)&&!/^(\d)\1+$/.test(d)&&/^[\d\s().+-]+$/.test(c);
+    const dg=dig(c),isEmail=/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(c),isPhone=dg.length===10&&!/^[01]/.test(dg)&&!/^(\d)\1+$/.test(dg)&&/^[\d\s().+-]+$/.test(c);
     if(!isEmail&&!isPhone){rc.setAttribute('aria-invalid','true');rc.focus();return setErr('Invalid format: Enter a valid email address or 10-digit U.S. mobile number.')}
+    if(el){el.disabled=true;el.textContent='Adding…'}
     const {error}=await sb.from('recipients').insert({user_id:S.uid,name:n,contact:c,enrolled:true});
-    if(error)return setErr(error.message);
-    await loadUserData();closeSheet();render();toast(n+' added')},
+    if(error){if(el){el.disabled=false;el.textContent='Add recipient'}return setErr(error.message)}
+    await loadUserData();closeSheet();render();
+    if(S.recips.length)pickR(S.recips[S.recips.length-1].id);
+    toast(n+' added')},
   sendReview:()=>{
     const a=amt(),f=$('#from').value,memo=$('#memo').value.trim(),ai=$('#amt');
     if(ai)ai.removeAttribute('aria-invalid');
@@ -1379,12 +1385,13 @@ const ACT={
   },
   /* bills */
   newPayee:()=>openSheet(`${sh('Add a payee')}<label class="f" for="pn">Company or person</label><input id="pn" class="in" maxlength="40"><label class="f" for="pa">Account number</label><input id="pa" class="in" inputmode="numeric" maxlength="17"><p class="err" id="err" role="alert"></p><button class="btn" data-act="savePayee">Add payee</button>`),
-  savePayee:async()=>{const pn=$('#pn'),pa=$('#pa'),n=pn.value.trim(),a=pa.value.trim();
+  savePayee:async(d,el)=>{const pn=$('#pn'),pa=$('#pa'),n=pn.value.trim(),a=pa.value.trim();
     pn.removeAttribute('aria-invalid');pa.removeAttribute('aria-invalid');
     if(!bankOk(n)){pn.setAttribute('aria-invalid','true');pn.focus();return setErr('Invalid format: Enter a valid company or recipient name.')}
     if(!/^\d{6,17}$/.test(a)||/^0+$/.test(a)){pa.setAttribute('aria-invalid','true');pa.focus();return setErr('Invalid format: Account number must be 6 to 17 digits.')}
+    if(el){el.disabled=true;el.textContent='Adding…'}
     const {error}=await sb.from('payees').insert({user_id:S.uid,name:n,category:'Account ••'+a.slice(-4),account_number_last4:a.slice(-4)});
-    if(error)return setErr(error.message);
+    if(error){if(el){el.disabled=false;el.textContent='Add payee'}return setErr(error.message)}
     await loadUserData();closeSheet();render();toast(n+' added')},
   payBill:d=>{const p=S.payees.find(x=>String(x.id)===String(d.a)),min=addBiz(T,2);if(!p)return;
     openSheet(`${sh('Pay '+esc(p.name))}${p.ebill?`<p class="hint" style="text-align:left">eBill ${fm(p.ebill)} due ${dShort(p.due)}</p>`:''}
@@ -1427,6 +1434,7 @@ const ACT={
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-go],[data-act]');if(!el)return;
   if(el.dataset.go){closeSheet();if(location.hash==='#'+el.dataset.go)render();else location.hash='#'+el.dataset.go;return}
+  if(el.tagName==='SELECT')return;
   const f=ACT[el.dataset.act];if(f){e.preventDefault();f(el.dataset,el,e)}
 });
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const t=$('#txl');if(t)drawTx(t.dataset.acct)}});
@@ -1753,14 +1761,15 @@ Object.assign(ACT,{
     <dl class="kv"><div><dt>Monthly fee</dt><dd>$0</dd></div><div><dt>Receive SEPA payments</dt><dd>Free</dd></div><div><dt>Send SEPA payments</dt><dd>Free</dd></div><div><dt>Convert USD and EUR</dt><dd>Harborline rate · 0.5% margin</dd></div></dl>
     <p class="note">Includes an IBAN. Fund it by converting from a US dollar account.</p>
     <div class="btns"><button class="btn ghost" data-act="close">Not now</button><button class="btn" data-act="openEurOk">Open account</button></div>`),
-  openEurOk:async()=>{
+  openEurOk:async(d,el)=>{
+    if(el){el.disabled=true;el.textContent='Opening…'}
     const n=String(100000+Math.floor(Math.random()*899999));
     const eu=eurAcct(n,0);
     const {error}=await sb.from('accounts').insert({
       user_id:S.uid,code:'eur',kind:eu.kind,name:eu.name,currency:'EUR',
       account_number:eu.acct,last4:eu.last4,iban:eu.iban,bic:eu.bic,balance:0,available_balance:0
     });
-    if(error){toast(error.message);return}
+    if(error){if(el){el.disabled=false;el.textContent='Open account'}toast(error.message);return}
     await insertAlert('Euro account opened','Your IBAN is '+fmtIban(eu.iban)+'. Convert dollars to start using it.');
     await loadUserData();closeSheet();render();toast('Euro account opened');
   }

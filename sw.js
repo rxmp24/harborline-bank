@@ -1,10 +1,10 @@
-const CACHE_NAME = 'harborline-shell-v23';
+const CACHE_NAME = 'harborline-shell-v24';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=23',
-  './app.js?v=23',
-  './manifest.webmanifest?v=23',
+  './styles.css?v=24',
+  './app.js?v=24',
+  './manifest.webmanifest?v=24',
   './apple-touch-icon.png',
   './icons/hb-plane-180.png',
   './icons/hb-plane-192.png',
