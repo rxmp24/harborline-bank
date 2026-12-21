@@ -1450,7 +1450,7 @@ addEventListener('hashchange',render);
 const CT={
   AT:['Austria','EUR',1,20],BE:['Belgium','EUR',1,16],FR:['France','EUR',1,27],DE:['Germany','EUR',1,22],IE:['Ireland','EUR',1,22],
   IT:['Italy','EUR',1,27],NL:['Netherlands','EUR',1,18],ES:['Spain','EUR',1,24],PT:['Portugal','EUR',1,25],
-  GB:['United Kingdom','GBP',0,22],CA:['Canada','CAD',0,0],NG:['Nigeria','NGN',0,0],GH:['Ghana','GHS',0,0],
+  GB:['United Kingdom','GBP',0,22],CA:['Canada','CAD',0,0],GH:['Ghana','GHS',0,0],
   IN:['India','INR',0,0],MX:['Mexico','MXN',0,0],JP:['Japan','JPY',0,0],AU:['Australia','AUD',0,0]
 };
 const LIM={ach:25000,wire:50000,intl:25000};
@@ -1487,7 +1487,7 @@ const INTL_POST={
   JP:[/^\d{3}-?\d{4}$/,'100-0001'],
   DE:[/^\d{5}$/,'10115'],FR:[/^\d{5}$/,'75001'],ES:[/^\d{5}$/,'28001'],IT:[/^\d{5}$/,'00118'],MX:[/^\d{5}$/,'06500'],
   AT:[/^\d{4}$/,'1010'],BE:[/^\d{4}$/,'1000'],AU:[/^\d{4}$/,'2000'],
-  IN:[/^\d{6}$/,'110001'],NG:[/^\d{6}$/,'100001'],
+  IN:[/^\d{6}$/,'110001'],
   GH:[/^[A-Z0-9\- ]{3,12}$/i,'GA-183-8164']
 };
 function intlPostOk(v,cc){
@@ -1496,7 +1496,6 @@ function intlPostOk(v,cc){
   return rule[0].test(v)||`Invalid format: Enter a valid ${CT[cc][0]} postal code (e.g. ${rule[1]}).`;
 }
 const INTL_ACCT={
-  NG:[/^\d{10}$/,'10-digit NUBAN account number','0123456789'],
   GH:[/^\d{10,16}$/,'10 to 16-digit bank account number','012345678901'],
   MX:[/^\d{18}$/,'18-digit CLABE number','032180000118359719'],
   JP:[/^\d{7}$/,'7-digit bank account number','1234567'],
@@ -1528,7 +1527,7 @@ Screens.sendmoney=()=>({title:'Send money',parent:'move',tab:'move',html:`
     ${[['send','send','Harborline Send','To friends and family with an email or mobile number. Usually within minutes. No fee.'],
        ['ach','swap','Bank transfer (ACH)','To an account at another U.S. bank. 1 to 3 business days. No fee.'],
        ['wireus','bank','Domestic wire','To any U.S. bank, same business day. $25 fee.'],
-       ['wireintl','globe','International transfer','To banks in 17 countries. Send US dollars or euros. From $45.']]
+       ['wireintl','globe','International transfer','To banks in 16 countries. Send US dollars or euros. From $45.']]
       .map(([g,i,t,d])=>`<button class="item" data-go="${g}"><span class="av br">${ic(i,'sm')}</span><span class="t"><b>${t}</b><small class="wrap">${d}</small></span>${ic('chev','chev sm')}</button>`).join('')}</div>
   ${S.a.eur?'':`<div class="sec"><h2>Sending to Europe?</h2><div class="card"><button class="item" data-act="openEur"><span class="av br">${ic('globe','sm')}</span><span class="t"><b>Open a Euro account</b><small class="wrap">Hold euros and send free SEPA transfers within Europe.</small></span>${ic('chev','chev sm')}</button></div></div>`}`});
 
@@ -1645,7 +1644,7 @@ function wChg(){
     $('#cur').textContent=cur==='EUR'?'€':'$';
     $('[data-w=bic]').hidden=sepa;$('[data-w=fee]').hidden=sepa;
     const iban=info&&info[3],ar=INTL_ACCT[cc],pr=INTL_POST[cc];
-    const lab=$('label[for=w-acct]');lab.textContent=iban?'IBAN':(cc==='MX'?'CLABE number':cc==='NG'?'NUBAN account number':'Account number');
+    const lab=$('label[for=w-acct]');lab.textContent=iban?'IBAN':(cc==='MX'?'CLABE number':'Account number');
     $('#w-acct').placeholder=iban?(cc==='DE'?'DE89 3704 0044 0532 0130 00':cc+'00 0000 0000 0000'):(ar?ar[2]:'');
     const h=$('#w-acct').nextElementSibling;if(h&&h.classList.contains('fh'))h.textContent=iban?`Enter the recipient's ${CT[cc][3]}-character IBAN.`:(ar?`Enter the recipient's ${ar[1]}.`:(cc?'Account number as shown by the recipient\'s bank.':''));
     const pe=$('#w-post');if(pe)pe.placeholder=pr?pr[1]:'';
