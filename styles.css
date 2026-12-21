@@ -294,13 +294,17 @@ select.in{appearance:none;-webkit-appearance:none;padding-right:42px;background-
 #splash .sp-lockup{position:relative;z-index:1;display:flex;align-items:center;gap:14px;animation:spReveal 1.05s cubic-bezier(.22,1,.36,1) both}
 #splash .sp-badge{width:68px;height:68px;border-radius:20px;background:linear-gradient(145deg,#0F7487,#063B49);border:1.5px solid rgb(255 255 255/.28);display:grid;place-items:center;box-shadow:0 16px 34px rgba(3,24,32,.36),inset 0 1px 0 rgb(255 255 255/.24);flex:none}
 #splash .sp-emblem{width:54px;height:54px;fill:none;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
-#splash .sp-kite-g{animation:spFloat 3s ease-in-out .9s infinite}
-#splash .sp-kite{fill:#fff;stroke:rgb(255 255 255/.5);stroke-width:1;transform-box:fill-box;transform-origin:center;animation:spPop .6s cubic-bezier(.2,1.4,.4,1) .05s both}
-#splash .sp-facet{fill:rgb(10 94 110/.09);stroke:none}
-#splash .sp-hb{stroke:#074956;stroke-width:2.7;stroke-dasharray:84;stroke-dashoffset:84;animation:spDraw .85s cubic-bezier(.25,.9,.3,1) .22s forwards}
-#splash .sp-tail{stroke:#F4B04A;stroke-width:2.6;stroke-dasharray:40;stroke-dashoffset:40;animation:spDraw .75s ease-out .38s forwards}
-#splash .sp-bow{fill:#F4B04A;stroke:none;transform-box:fill-box;transform-origin:center;opacity:0;animation:spPop .45s cubic-bezier(.2,1.5,.4,1) var(--d,.6s) forwards}
-@keyframes spFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
+#splash .sp-plane-g{animation:spPlaneIn .65s cubic-bezier(.22,1.15,.36,1) .04s both,spGlide 3s ease-in-out .85s infinite}
+#splash .sp-keel-d{fill:#08434F;stroke:none}
+#splash .sp-keel-l{fill:#7CC8D4;stroke:none}
+#splash .sp-wing-l{fill:#fff;stroke:none}
+#splash .sp-wing-r{fill:#E8F6F8;stroke:none}
+#splash .sp-crease{stroke:#F4B04A;stroke-width:.75;opacity:.85}
+#splash .sp-hb{stroke:#07424E;stroke-width:2.15;stroke-dasharray:42;stroke-dashoffset:42;animation:spDraw .75s cubic-bezier(.25,.9,.3,1) .28s forwards}
+#splash .sp-trail{stroke:#F4B04A;stroke-width:2.3;stroke-dasharray:26;stroke-dashoffset:26;animation:spDraw .65s ease-out .34s forwards}
+#splash .sp-trail2{stroke:#7AD8E2;stroke-width:1.6;stroke-dasharray:22;stroke-dashoffset:22;animation:spDraw .65s ease-out .44s forwards}
+@keyframes spPlaneIn{0%{opacity:0;transform:translate(-8px,8px) scale(.65)}100%{opacity:1;transform:none}}
+@keyframes spGlide{0%,100%{transform:translate(0,0)}50%{transform:translate(1.4px,-2px)}}
 #splash .sp-wordmark{display:flex;flex-direction:column;align-items:flex-start;text-align:left}
 #splash .sp-name{font:700 28px/1.05 var(--display);letter-spacing:-.025em;color:#fff}
 #splash .sp-sub{font:600 11px/1 var(--body);letter-spacing:.28em;color:rgb(255 255 255/.75);margin-top:5px}
