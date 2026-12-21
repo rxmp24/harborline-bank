@@ -1736,12 +1736,6 @@ const depAmt=()=>{const n=parseFloat(String(val('dep')||'').replace(/,/g,''));re
 const yearsAgo=n=>{const d=new Date(T);d.setFullYear(d.getFullYear()-n);return iso(d)};
 const OPT=a=>a.map(x=>Array.isArray(x)?x:[x,x]);
 const nameV=v=>/^[A-Za-z][A-Za-z .'-]{0,29}$/.test(v)||'Use letters only, as it appears on your ID.';
-function ssnOk(v){
-  const d=dig(v);if(d.length!==9)return 'Enter all 9 digits of your Social Security number.';
-  const a=d.slice(0,3),g=d.slice(3,5),s=d.slice(5);
-  if(a==='000'||a==='666'||a[0]==='9'||g==='00'||s==='0000'||/^(\d)\1+$/.test(d))return 'That isn\'t a valid Social Security number.';
-  return true;
-}
 function abaOk(v){
   const d=dig(v);if(d.length!==9)return 'Routing numbers have 9 digits.';
   const n=d.split('').map(Number);
@@ -1763,7 +1757,6 @@ const F={
   middle:{id:'middle',l:'Middle name (optional)',opt:1,auto:'additional-name',ml:30,v:v=>!v||nameV(v)},
   suffix:{id:'suffix',l:'Suffix (optional)',t:'select',opt:1,o:OPT([['','None'],'Jr.','Sr.','II','III','IV'])},
   dob:{id:'dob',l:'Date of birth',t:'date',auto:'bday',mn:'1900-01-01',get mx(){return yearsAgo(18)},v:v=>(v>='1900-01-01'&&v<=yearsAgo(18))||'You must be at least 18 to open an account on your own.'},
-  ssn:{id:'ssn',l:'Social Security number',t:'ssn',fmt:'ssn',mode:'numeric',ml:11,v:ssnOk,hint:'Required by federal law to verify your identity.'},
   cit:{id:'cit',l:'Citizenship status',t:'select',o:OPT([['','Select'],['us','U.S. citizen'],['pr','Permanent resident (green card)'],['other','Other non-U.S. citizen']]),hint:'Non-citizens may be asked for extra documents.'},
   email:{id:'email',l:'Email address',t:'email',auto:'email',mode:'email',v:v=>/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v)||'Enter a valid email address, like name@example.com.'},
   phone:{id:'phone',l:'Mobile phone',t:'tel',fmt:'tel',mode:'tel',auto:'tel-national',ml:14,v:v=>{const d=dig(v);return(d.length===10&&!/^[01]/.test(d))||'Enter a 10-digit U.S. mobile number.'},hint:'Used for account notices and support.'},
@@ -1794,7 +1787,6 @@ const F={
   a1:{id:'a1',t:'check',lh:`I have read and agree to the ${doc('agreement','Deposit Account Agreement')} and ${doc('fees','Fee Schedule')}.`},
   a2:{id:'a2',t:'check',lh:`I consent to get disclosures and statements electronically (${doc('esign','E-SIGN consent')}).`},
   a3:{id:'a3',t:'check',lh:`I have received the ${doc('privacy','Privacy Notice')}.`},
-  a4:{id:'a4',t:'check',l:'Under penalties of perjury, I certify that the Social Security number I gave is correct and that I am not subject to backup withholding (IRS Form W-9).'},
   mk:{id:'mk',t:'check',opt:1,l:'Send me offers and product news (optional)'},
   sig:{id:'sig',l:'Type your full legal name to sign',ml:60,auto:'off',v:v=>norm(v)===norm(E.d.first+' '+E.d.last)||'Type your name exactly as entered earlier: '+E.d.first+' '+E.d.last+'.'},
   user:{id:'user',l:'Choose a username',auto:'username',ml:20,v:v=>{
@@ -1805,11 +1797,11 @@ const F={
 };
 const LAY={
   products:[['elig']],
-  about:[['first','last'],['middle','suffix'],['dob'],['ssn'],['cit']],
+  about:[['first','last'],['middle','suffix'],['dob'],['cit']],
   contact:[['email'],['phone'],['street'],['apt'],['city','state','zip'],['mailSame'],['mStreet'],['mCity','mState','mZip']],
   work:[['emp'],['employer'],['occ'],['income'],['idType'],['idNum'],['idState'],['idExp']],
   fund:[['dep'],['depTo'],['xBank'],['xRout'],['xAcct'],['xType']],
-  agree:[['a1'],['a2'],['a3'],['a4'],['mk'],['sig']],
+  agree:[['a1'],['a2'],['a3'],['mk'],['sig']],
   creds:[['user'],['pw'],['pw2']]
 };
 const STEP_F={};Object.keys(LAY).forEach(k=>STEP_F[k]=LAY[k].flat());
@@ -1821,7 +1813,7 @@ function fieldHtml(f){
   const common=`id="${id}" aria-describedby="e-${f.id}"${f.auto?` autocomplete="${f.auto}"`:''}${f.fmt?` data-fmt="${f.fmt}"`:''}`;
   let ctl;
   if(f.t==='select')ctl=`<select class="in" ${common}>${f.o.map(([a,b])=>`<option value="${esc(a)}" ${a===(v===undefined?'':v)?'selected':''}>${esc(b)}</option>`).join('')}</select>`;
-  else if(f.t==='ssn'||f.t==='password')ctl=`<div class="pw"><input class="in" type="password" ${common} ${f.ml?`maxlength="${f.ml}"`:''} ${f.mode?`inputmode="${f.mode}"`:''} value="${esc(v||'')}" autocapitalize="none" spellcheck="false"><button type="button" class="eye" data-act="eye" data-a="${id}" aria-label="Show or hide">${ic('eye','sm')}</button></div>`;
+  else if(f.t==='password')ctl=`<div class="pw"><input class="in" type="password" ${common} ${f.ml?`maxlength="${f.ml}"`:''} ${f.mode?`inputmode="${f.mode}"`:''} value="${esc(v||'')}" autocapitalize="none" spellcheck="false"><button type="button" class="eye" data-act="eye" data-a="${id}" aria-label="Show or hide">${ic('eye','sm')}</button></div>`;
   else ctl=`<input class="in" type="${f.t==='date'?'date':f.t==='email'?'email':f.t==='tel'?'tel':'text'}" ${common} ${f.ml?`maxlength="${f.ml}"`:''} ${f.mode?`inputmode="${f.mode}"`:''} ${f.mn?`min="${f.mn}"`:''} ${f.mx?`max="${f.mx}"`:''} ${f.ph?`placeholder="${f.ph}"`:''} value="${esc(v||'')}" ${f.t==='email'?'autocapitalize="none" spellcheck="false"':''}>`;
   return `<div data-f="${f.id}"${hide}><label class="f" for="${id}">${esc(f.l)}</label>${ctl}${f.hint?`<p class="fh">${f.hint}</p>`:''}${err}</div>`;
 }
@@ -1873,7 +1865,7 @@ EN.review=()=>{
   const dob=d.dob?fromIso(d.dob).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}):'';
   return{title:'Open an account',h:'Check your application',lead:'Make sure everything is right before you submit.',btn:'Submit application',html:
     rvSec('Accounts',0,[['Opening',[E.prod.chk&&'Everyday Checking',E.prod.sav&&'High-Yield Savings'].filter(Boolean).join('<br>')]])+
-    rvSec('About you',1,[['Name',esc([d.first,d.middle,d.last,d.suffix].filter(Boolean).join(' '))],['Date of birth',dob],['SSN','•••-••-'+dig(d.ssn).slice(-4)],['Citizenship',CIT[d.cit]]])+
+    rvSec('About you',1,[['Name',esc([d.first,d.middle,d.last,d.suffix].filter(Boolean).join(' '))],['Date of birth',dob],['Citizenship',CIT[d.cit]]])+
     rvSec('Contact',2,[['Email',esc(d.email)],['Mobile',esc(d.phone)],['Home address',addr],['Mailing address',d.mailSame?'Same as home':`${esc(d.mStreet)}, ${esc(d.mCity)}, ${esc(d.mState)} ${esc(d.mZip)}`]])+
     rvSec('Employment and ID',3,[['Employment',EMP[d.emp]],emp2()?['Employer',esc(d.employer)+', '+esc(d.occ)]:null,['Income',esc(d.income)],['ID',IDT[d.idType]+' ending '+esc(String(d.idNum).slice(-4))]])+
     rvSec('Funding',4,[dep>0?['Opening deposit',fm(dep)]:['Opening deposit','None'],dep>0?['From',esc(d.xBank)+' ••'+esc(String(d.xAcct).slice(-4))]:null])+
@@ -1928,7 +1920,7 @@ function runCheck(){
 function finishApprove(){
   const r4=()=>String(1000+Math.floor(Math.random()*9000)),mkA=()=>{const a='8830'+String(Math.floor(100000+Math.random()*900000));return{acct:a,last4:a.slice(-4)}};
   E.acct={chk:mkA(),sav:mkA(),card:{last4:r4(),exp:String(T.getMonth()+1).padStart(2,'0')+'/'+String(T.getFullYear()+4).slice(2)}};
-  E.d.ssnLast4=dig(E.d.ssn).slice(-4);E.d.ssn='';E.approved=true;
+  E.approved=true;
 }
 async function completeEnrollment(){
   const d=E.d,A=E.acct,btn=$('#enN');
@@ -1953,7 +1945,7 @@ async function completeEnrollment(){
       opening_deposit_bank:d.xBank||'',
       address:{street:d.street,apt:d.apt||'',city:d.city,state:d.state,zip:d.zip,mailSame:!!d.mailSame,mStreet:d.mStreet||'',mCity:d.mCity||'',mState:d.mState||'',mZip:d.mZip||''},
       employment:{status:d.emp,employer:d.employer||'',occupation:d.occ||'',income:d.income},
-      kyc:{dob:d.dob,citizenship:d.cit,ssn_last4:d.ssnLast4||'',id_type:d.idType,id_last4:String(d.idNum||'').slice(-4),id_state:d.idState||'',id_exp:d.idExp}
+      kyc:{dob:d.dob,citizenship:d.cit,id_type:d.idType,id_last4:String(d.idNum||'').slice(-4),id_state:d.idState||'',id_exp:d.idExp}
     };
     const {data,error}=await sb.auth.signUp({email:d.email,password:d.pw,options:{data:meta}});
     if(error)throw new Error(error.message);
@@ -2027,8 +2019,7 @@ document.addEventListener('input',e=>{
   const t=e.target,f=t.dataset&&t.dataset.fmt;
   if(f){
     let v=t.value;
-    if(f==='ssn'){const d=dig(v).slice(0,9);v=d.length>5?d.slice(0,3)+'-'+d.slice(3,5)+'-'+d.slice(5):d.length>3?d.slice(0,3)+'-'+d.slice(3):d}
-    else if(f==='tel'){const d=dig(v).slice(0,10);v=d.length>6?`(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`:d.length>3?`(${d.slice(0,3)}) ${d.slice(3)}`:d.length?`(${d}`:''}
+    if(f==='tel'){const d=dig(v).slice(0,10);v=d.length>6?`(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`:d.length>3?`(${d.slice(0,3)}) ${d.slice(3)}`:d.length?`(${d}`:''}
     else if(f==='zip'){const d=dig(v).slice(0,9);v=d.length>5?d.slice(0,5)+'-'+d.slice(5):d}
     else if(f==='money'){v=v.replace(/[^\d.]/g,'');const p=v.split('.');v=p[0]+(p.length>1?'.'+p.slice(1).join('').slice(0,2):'')}
     else if(f==='dig9')v=dig(v).slice(0,9);
