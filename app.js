@@ -78,7 +78,19 @@ function refreshInstallUI(){
 }
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;refreshInstallUI()});
 addEventListener('appinstalled',()=>{installPrompt=null;refreshInstallUI();toast('Harborline Bank installed!')});
-if('serviceWorker' in navigator&&location.protocol.startsWith('http')){navigator.serviceWorker.register('./sw.js').catch(()=>{})}
+if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
+  let swReloading=false;
+  const hadCtrl=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+    if(hadCtrl&&!swReloading){swReloading=true;location.reload()}
+  });
+  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>{
+    const chk=()=>reg.update().catch(()=>{});
+    chk();
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)chk()});
+    addEventListener('focus',chk);
+  }).catch(()=>{});
+}
 addEventListener('offline',()=>toast('You\'re offline. Some actions need an internet connection.'));
 addEventListener('online',()=>toast('Back online'));
 function errMsg(e,fallback='Something went wrong. Please try again.'){
