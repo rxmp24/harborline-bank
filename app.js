@@ -655,13 +655,11 @@ document.addEventListener('change',e=>{if(e.target.id==='to'||e.target.id==='fro
 function toggleWhen(){const w=$('#when'),l=$('#later');if(w&&l)l.hidden=w.value!=='later'}
 
 Screens.send=()=>{
-  const left=2500-S.sentToday;
   return{title:'Harborline Send',parent:'sendmoney',tab:'move',after:()=>{bindAmt();pickR(S.recips[0]&&S.recips[0].id)},html:`
   <div class="sech"><span>Send to</span><button data-act="newR">+ Add recipient</button></div>
   ${S.recips.length?'':'<p class="hint" style="text-align:left">Add a recipient to send your first payment.</p>'}<div class="chips" id="chips">${S.recips.map(r=>`<button class="chip" data-act="pickR" data-a="${r.id}" aria-pressed="false"><span class="av br">${esc(r.name[0])}</span><span class="n">${esc(r.name)}</span></button>`).join('')}</div>
   <p class="hint" id="rinfo" style="text-align:left"></p>
   <div class="amt"><span>$</span><input id="amt" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-label="Amount"></div>
-  <p class="hint">${fm(left)} left of your $2,500 daily limit</p>
   <label class="f" for="from">From</label><select id="from" class="in">${opts(['chk','sav'],'chk')}</select>
   <label class="f" for="memo">Note (optional)</label><input id="memo" class="in" maxlength="60" placeholder="Dinner, concert tickets…">
   <div class="banner">${ic('warn','sm')}<span>Only send money to people you know and trust. Payments to the wrong person can't be reversed.</span></div>
@@ -1362,7 +1360,6 @@ const ACT={
     if(!selR)return setErr('Choose who to pay.');
     if(isNaN(a)||a<=0)return setErr('Enter an amount greater than $0.00.');
     if(a>S.a[f].avail)return setErr(`You only have ${fm(S.a[f].avail)} available in ${S.a[f].name}.`);
-    if(S.sentToday+a>2500)return setErr(`That's over your daily limit. You can send ${fm(2500-S.sentToday)} more today.`);
     setErr('');
     review('Review payment',[['To',esc(selR.name)],['Sent to',esc(selR.to)],['Amount',`<span class="num">${fm(a)}</span>`],['From',esc(nm(S.a[f]))],['Arrives',selR.enrolled?'Within minutes':'When they enroll (up to 14 days)'],...(memo?[['Note',esc(memo)]]:[])],'Yes, send '+fm(a),async()=>{
       const ref=code('SD'),R=selR;
@@ -1482,12 +1479,7 @@ Screens.sendmoney=()=>({title:'Send money',parent:'move',tab:'move',html:`
        ['wireus','bank','Domestic wire','To any U.S. bank, same business day. $25 fee.'],
        ['wireintl','globe','International transfer','To banks in 17 countries. Send US dollars or euros. From $45.']]
       .map(([g,i,t,d])=>`<button class="item" data-go="${g}"><span class="av br">${ic(i,'sm')}</span><span class="t"><b>${t}</b><small class="wrap">${d}</small></span>${ic('chev','chev sm')}</button>`).join('')}</div>
-  ${S.a.eur?'':`<div class="sec"><h2>Sending to Europe?</h2><div class="card"><button class="item" data-act="openEur"><span class="av br">${ic('globe','sm')}</span><span class="t"><b>Open a Euro account</b><small class="wrap">Hold euros and send free SEPA transfers within Europe.</small></span>${ic('chev','chev sm')}</button></div></div>`}
-  <div class="sec"><h2>Daily limits</h2><div class="card pc"><dl class="kv" style="margin:0">
-    <div><dt>Harborline Send</dt><dd class="num">${fm(Math.max(0,2500-S.sentToday))} left</dd></div>
-    <div><dt>Bank transfer (ACH)</dt><dd class="num">${fm(Math.max(0,LIM.ach-S.lim.ach))} left</dd></div>
-    <div><dt>Domestic wire</dt><dd class="num">${fm(Math.max(0,LIM.wire-S.lim.wire))} left</dd></div>
-    <div><dt>International</dt><dd class="num">${fm(Math.max(0,LIM.intl-S.lim.intl))} left</dd></div></dl></div></div>`});
+  ${S.a.eur?'':`<div class="sec"><h2>Sending to Europe?</h2><div class="card"><button class="item" data-act="openEur"><span class="av br">${ic('globe','sm')}</span><span class="t"><b>Open a Euro account</b><small class="wrap">Hold euros and send free SEPA transfers within Europe.</small></span>${ic('chev','chev sm')}</button></div></div>`}`});
 
 /* ----- ACH ----- */
 Screens.ach=()=>({title:'Bank transfer',parent:'sendmoney',tab:'move',after:()=>{bindAmt();wChg()},html:`<div id="wf" data-kind="ach">
@@ -1522,7 +1514,6 @@ Screens.wireus=()=>({title:'Domestic wire',parent:'sendmoney',tab:'move',after:(
   ${FI('w-acct','Account number',{i:'numeric',m:17})}
   ${SEC('Amount')}
   <div class="amt"><span>$</span><input id="amt" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-label="Amount"></div>
-  <p class="hint">Limit ${fm(LIM.wire)} per day</p>
   ${FI('w-memo','Message to recipient (optional)',{m:60})}
   <label class="cb"><input type="checkbox" id="w-save"><span>Save this recipient</span></label>
   <div class="card pc" id="wq" style="margin-top:16px"></div>
@@ -1658,7 +1649,6 @@ function reviewSend(kind){
   if(err)return setErr(err);
   const Q=kind==='wireintl'?intlQuote():usQuote(kind),fcur=kind==='wireintl'?Q.fc:'USD';
   if(Q.total>F0.avail)return setErr(`You need ${fc$(fcur,Q.total)} including fees, but only have ${fc$(fcur,F0.avail)} available in ${F0.name}.`);
-  if(S.lim[lim]+Q.usd>LIM[lim])return setErr(`That's over your daily limit. You can send ${fm(Math.max(0,LIM[lim]-S.lim[lim]))} more today.`);
   setErr('');
   const f=gv('w-from'),acctRaw=gv('w-acct').replace(/\s+/g,'').toUpperCase();
   const last4=acctRaw.slice(-4);
