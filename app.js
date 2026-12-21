@@ -257,7 +257,7 @@ async function loadUserData(authUser){
   S.tx={chk:[],sav:[],cc:[],eur:[]};
   (txR.data||[]).forEach(r=>{
     if(!S.tx[r.account_code])S.tx[r.account_code]=[];
-    S.tx[r.account_code].push({id:r.id,acct:r.account_code,date:new Date(r.tx_date),desc:r.description,cat:r.category,amt:Number(r.amount),pending:!!r.pending,ref:r.reference||''});
+    S.tx[r.account_code].push({id:r.id,acct:r.account_code,date:new Date(r.tx_date),desc:r.description,cat:r.category,amt:Number(r.amount),pending:!!r.pending,ref:r.reference||'',meta:r.metadata||{}});
   });
   S.has={chk:S.a.chk?1:0,sav:S.a.sav?1:0,cc:S.a.cc?1:0};
   const deb=(cardR.data||[]).find(c=>c.card_type==='debit');
@@ -373,6 +373,162 @@ function spend(){
   const cut=dAgo(30),m={};
   ['chk','cc'].forEach(k=>(S.tx[k]||[]).forEach(t=>{if(t.amt<0&&t.date>=cut&&!['transfer','home'].includes(t.cat))m[t.cat]=(m[t.cat]||0)-t.amt}));
   return Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,4);
+}
+
+/* ---------- transaction receipt helpers ---------- */
+function receiptInfo(t,a){
+  const isCredit=t.amt>0;
+  const meta=t.meta||{};
+  let sender=meta.sender||'',remark=meta.remark||meta.memo||'';
+  if(!sender&&isCredit){
+    const m1=String(t.desc||'').match(/^Transfer from (.+?)\s+[—–-]\s+(.+)$/i);
+    if(m1){sender=m1[1].trim();if(!remark)remark=m1[2].trim()}
+    else{
+      const m2=String(t.desc||'').match(/^Transfer from (.+)$/i);
+      if(m2)sender=m2[1].trim();
+    }
+  }
+  const ref=t.ref||('HL'+(100000+Number(t.id)*7919).toString(36).toUpperCase());
+  const d=t.date instanceof Date?t.date:new Date(t.date);
+  const when=d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+' · '+d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+  const signedAmt=(isCredit?'+':'−')+fa(a,Math.abs(t.amt));
+  const txType=isCredit?(sender?'Incoming Transfer':(t.cat==='income'?'Credit Deposit':'Credit')):(t.cat==='transfer'?'Transfer Out':t.cat==='wire'?'External Transfer':'Debit');
+  const headline=isCredit&&sender?`From ${sender}`:t.desc;
+  const rows=[];
+  rows.push(['Transaction type',txType,false]);
+  if(isCredit){
+    if(sender)rows.push(['Sender',sender,false]);
+    if(S.user&&S.user.name)rows.push(['Recipient',S.user.name,false]);
+    rows.push(['Credited account',nm(a),false]);
+    if(a.iban)rows.push(['IBAN',fmtIban(a.iban),true]);
+    else if(a.acct)rows.push(['Account number',a.acct,true]);
+  }else{
+    rows.push(['Description',t.desc,false]);
+    rows.push(['From account',nm(a),false]);
+  }
+  rows.push(['Category',CAT[t.cat]||t.cat,false]);
+  return {isCredit,sender,remark,ref,when,signedAmt,txType,headline,rows};
+}
+function renderReceiptBlob(t,a){
+  return new Promise(resolve=>{
+    try{
+      const rc=receiptInfo(t,a);
+      const W=840,pad=48,rowH=62;
+      const remarkH=rc.remark?114:0;
+      const totalRows=rc.rows.length+1;
+      const H=470+remarkH+totalRows*rowH+120;
+      const c=document.createElement('canvas');c.width=W;c.height=H;
+      const g=c.getContext('2d');
+      const rrect=(x,y,w,h,r)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()};
+
+      // Background canvas
+      g.fillStyle='#EDF3F6';g.fillRect(0,0,W,H);
+
+      // Receipt card container
+      const cx=36,cy=36,cw=W-72,ch=H-72;
+      g.save();
+      g.shadowColor='rgba(6,40,52,0.12)';g.shadowBlur=28;g.shadowOffsetY=12;
+      rrect(cx,cy,cw,ch,30);g.fillStyle='#FFFFFF';g.fill();
+      g.restore();
+
+      // Clip card
+      g.save();
+      rrect(cx,cy,cw,ch,30);g.clip();
+
+      // Deep Harborline teal top header band
+      const hg=g.createLinearGradient(cx,cy,cx+cw,cy+130);
+      hg.addColorStop(0,'#0D6C7C');hg.addColorStop(1,'#063B49');
+      g.fillStyle=hg;g.fillRect(cx,cy,cw,132);
+
+      // Brand paper airplane badge in header
+      const bx=cx+42,by=cy+34,bs=64;
+      rrect(bx,by,bs,bs,16);g.fillStyle='rgba(255,255,255,0.14)';g.fill();
+      g.save();g.translate(bx+bs/2+1,by+bs/2-1);g.rotate(22*Math.PI/180);
+      g.fillStyle='#FFFFFF';
+      g.beginPath();g.moveTo(0,-19);g.lineTo(-18,11);g.lineTo(-3.5,7.5);g.closePath();g.fill();
+      g.fillStyle='#DFF2F6';
+      g.beginPath();g.moveTo(0,-19);g.lineTo(3.5,7.5);g.lineTo(18,11);g.closePath();g.fill();
+      g.fillStyle='#7CC8D4';
+      g.beginPath();g.moveTo(0,-19);g.lineTo(-1,16);g.lineTo(3.5,7.5);g.closePath();g.fill();
+      g.restore();
+
+      g.fillStyle='#FFFFFF';g.font='700 30px "Space Grotesk",system-ui,sans-serif';
+      g.textAlign='left';g.textBaseline='alphabetic';
+      g.fillText('Harborline Bank',bx+82,cy+66);
+      g.fillStyle='rgba(255,255,255,0.78)';g.font='600 17px Inter,system-ui,sans-serif';
+      g.fillText('ELECTRONIC TRANSACTION RECEIPT',bx+82,cy+93);
+
+      // Hero status + amount
+      let y=cy+184;
+      const pillBg=t.pending?'#FEF3DC':rc.isCredit?'#E3F6EE':'#DCEFF3';
+      const pillFg=t.pending?'#9C6506':rc.isCredit?'#0F7B55':'#0A5E6E';
+      const pillTxt=t.pending?'PENDING':rc.isCredit?'CREDIT · SUCCESSFUL':'COMPLETED';
+      g.font='700 17px Inter,system-ui,sans-serif';
+      const pw=g.measureText(pillTxt).width+44;
+      rrect(W/2-pw/2,y-22,pw,36,18);g.fillStyle=pillBg;g.fill();
+      g.fillStyle=pillFg;g.textAlign='center';
+      g.fillText(pillTxt,W/2,y+2);
+
+      y+=78;
+      g.fillStyle=rc.isCredit?'#0F7B55':'#0D1B2A';
+      g.font='700 66px "Space Grotesk",system-ui,sans-serif';
+      g.fillText(rc.signedAmt,W/2,y);
+
+      y+=42;
+      g.fillStyle='#0D1B2A';g.font='600 25px Inter,system-ui,sans-serif';
+      g.fillText(rc.headline,W/2,y);
+
+      y+=32;
+      g.fillStyle='#58697C';g.font='500 20px Inter,system-ui,sans-serif';
+      g.fillText(rc.when,W/2,y);
+
+      // Perforated ticket divider
+      y+=38;
+      g.save();g.strokeStyle='#D3DEE6';g.lineWidth=2.5;g.setLineDash([10,8]);
+      g.beginPath();g.moveTo(cx+26,y);g.lineTo(cx+cw-26,y);g.stroke();
+      g.restore();
+      g.fillStyle='#EDF3F6';
+      g.beginPath();g.arc(cx,y,16,0,Math.PI*2);g.fill();
+      g.beginPath();g.arc(cx+cw,y,16,0,Math.PI*2);g.fill();
+
+      // Remark box
+      y+=28;
+      if(rc.remark){
+        rrect(cx+pad,y,cw-pad*2,88,16);g.fillStyle='#F4F8FA';g.fill();
+        g.strokeStyle='#DCE5EC';g.lineWidth=1.5;g.stroke();
+        g.textAlign='left';g.fillStyle='#58697C';g.font='700 15px Inter,system-ui,sans-serif';
+        g.fillText('REMARK',cx+pad+22,y+30);
+        g.fillStyle='#0D1B2A';g.font='600 23px Inter,system-ui,sans-serif';
+        g.fillText(rc.remark,cx+pad+22,y+64);
+        y+=112;
+      }
+
+      // Key-value rows
+      const allRows=[...rc.rows,['Reference',rc.ref,true]];
+      allRows.forEach(([k,v],idx)=>{
+        const ry=y+idx*rowH;
+        g.textAlign='left';g.fillStyle='#58697C';g.font='500 21px Inter,system-ui,sans-serif';
+        g.fillText(k,cx+pad,ry+38);
+        g.textAlign='right';g.fillStyle='#0D1B2A';g.font='600 21px Inter,system-ui,sans-serif';
+        g.fillText(String(v),cx+cw-pad,ry+38);
+        if(idx<allRows.length-1){
+          g.strokeStyle='#E6EEF3';g.lineWidth=1.5;
+          g.beginPath();g.moveTo(cx+pad,ry+rowH);g.lineTo(cx+cw-pad,ry+rowH);g.stroke();
+        }
+      });
+
+      // Footer strip
+      const fy=cy+ch-66;
+      g.fillStyle='#F4F8FA';g.fillRect(cx,fy,cw,66);
+      g.strokeStyle='#E2EBF0';g.lineWidth=1.5;
+      g.beginPath();g.moveTo(cx,fy);g.lineTo(cx+cw,fy);g.stroke();
+      g.textAlign='center';g.fillStyle='#58697C';g.font='600 17px Inter,system-ui,sans-serif';
+      g.fillText('Verified by Harborline Bank · Online & Mobile Banking',W/2,fy+40);
+
+      g.restore();
+      c.toBlob(blob=>resolve(blob),'image/png');
+    }catch(e){resolve(null)}
+  });
 }
 
 /* ---------- transaction rows ---------- */
@@ -973,9 +1129,84 @@ const ACT={
     await loadUserData();closeSheet();toast('Password updated')},
   tx:d=>{
     const t=(S.tx[d.a]||[]).find(x=>String(x.id)===String(d.i)),a=S.a[d.a];if(!t||!a)return;
-    openSheet(`${sh(esc(t.desc))}<div class="center" style="margin:6px 0"><div class="big num ${t.amt>0?'pos':''}" style="font-size:32px;margin:0">${t.amt>0?'+':'−'}${fa(a,Math.abs(t.amt))}</div></div>
-      <dl class="kv"><div><dt>Status</dt><dd>${t.pending?'<span class="status warn">Pending</span>':'<span class="status">Posted</span>'}</dd></div><div><dt>Date</dt><dd>${dLong(t.date)}</dd></div><div><dt>Category</dt><dd>${CAT[t.cat]||t.cat}</dd></div><div><dt>Account</dt><dd>${esc(nm(a))}</dd></div><div><dt>Reference</dt><dd class="num">${esc(t.ref||('HL'+(100000+Number(t.id)*7919).toString(36).toUpperCase()))}</dd></div></dl>
-      ${t.amt<0&&t.cat!=='transfer'?`<div class="btns"><button class="btn ghost" data-act="dispute" data-a="${d.a}" data-i="${t.id}">Dispute this charge</button></div>`:''}`);
+    const rc=receiptInfo(t,a);
+    const heroCls=t.pending?'pending':rc.isCredit?'credit':'';
+    const badgeIc=t.pending?'warn':rc.isCredit?'check':('c-'+(CAT[t.cat]?t.cat:'transfer'));
+    const pillTxt=t.pending?'Pending':rc.isCredit?'Credit · Successful':'Completed';
+    openSheet(`
+      <div class="rcpt-head">
+        <span class="rcpt-brand"><span class="logo">${ic('brand','sm')}</span><span><b>Harborline Bank</b><small>Transaction receipt</small></span></span>
+        <button class="x" data-act="close" aria-label="Close">${ic('x','sm')}</button>
+      </div>
+      <div class="rcpt-card">
+        <div class="rcpt-hero ${heroCls}">
+          <div class="rcpt-ic">${ic(badgeIc)}</div>
+          <span class="rcpt-pill"><i></i>${pillTxt}</span>
+          <div class="rcpt-amt num ${rc.isCredit?'pos':''}">${rc.signedAmt}</div>
+          <div class="rcpt-party">${esc(rc.headline)}</div>
+          <div class="rcpt-when">${esc(rc.when)}</div>
+        </div>
+        <div class="rcpt-perf" aria-hidden="true"><span></span></div>
+        <div class="rcpt-body">
+          ${rc.remark?`<div class="rcpt-remark"><small>Remark</small><p>${esc(rc.remark)}</p></div>`:''}
+          <dl class="rcpt-rows">
+            ${rc.rows.map(([k,v,num])=>`<div><dt>${esc(k)}</dt><dd class="${num?'num':''}">${esc(v)}</dd></div>`).join('')}
+            <div><dt>Reference</dt><dd class="num"><span>${esc(rc.ref)}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(rc.ref)}" aria-label="Copy reference">${ic('copy','sm')}</button></dd></div>
+          </dl>
+        </div>
+        <div class="rcpt-foot">${ic('shield','sm')}<span>Verified by Harborline Bank · Electronic receipt</span></div>
+      </div>
+      <div class="btns">
+        <button class="btn ghost" data-act="shareRcpt" data-a="${d.a}" data-i="${t.id}">${ic('share','sm')} Share</button>
+        <button class="btn" data-act="dlRcpt" data-a="${d.a}" data-i="${t.id}">${ic('dl','sm')} Save image</button>
+      </div>
+      ${t.amt<0&&t.cat!=='transfer'?`<button class="rcpt-dispute" data-act="dispute" data-a="${d.a}" data-i="${t.id}">Report or dispute this charge</button>`:''}`);
+  },
+  shareRcpt:async d=>{
+    const t=(S.tx[d.a]||[]).find(x=>String(x.id)===String(d.i)),a=S.a[d.a];if(!t||!a)return;
+    const rc=receiptInfo(t,a);
+    const summary=[
+      'Harborline Bank — Transaction Receipt',
+      `Status: ${t.pending?'Pending':rc.isCredit?'Credit · Successful':'Completed'}`,
+      `Amount: ${rc.signedAmt}`,
+      rc.sender?`From: ${rc.sender}`:`Description: ${t.desc}`,
+      rc.remark?`Remark: ${rc.remark}`:null,
+      `Account: ${nm(a)}`,
+      `Date: ${rc.when}`,
+      `Reference: ${rc.ref}`
+    ].filter(Boolean).join('\n');
+    try{
+      const blob=await renderReceiptBlob(t,a);
+      const file=blob&&typeof File!=='undefined'?new File([blob],`Harborline-Receipt-${rc.ref}.png`,{type:'image/png'}):null;
+      if(file&&navigator.canShare&&navigator.canShare({files:[file]})){
+        await navigator.share({title:'Harborline Bank Receipt',text:summary,files:[file]});
+        return;
+      }
+      if(navigator.share){
+        await navigator.share({title:'Harborline Bank Receipt',text:summary});
+        return;
+      }
+    }catch(e){
+      if(e&&e.name==='AbortError')return;
+    }
+    try{await navigator.clipboard.writeText(summary);toast('Receipt copied to clipboard')}
+    catch(e){toast('Reference: '+rc.ref)}
+  },
+  dlRcpt:async d=>{
+    const t=(S.tx[d.a]||[]).find(x=>String(x.id)===String(d.i)),a=S.a[d.a];if(!t||!a)return;
+    const rc=receiptInfo(t,a);
+    try{
+      const blob=await renderReceiptBlob(t,a);
+      if(!blob)throw new Error('Could not generate image');
+      const url=URL.createObjectURL(blob);
+      const link=document.createElement('a');
+      link.href=url;link.download=`Harborline-Receipt-${rc.ref}.png`;
+      document.body.appendChild(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),4000);
+      toast('Receipt saved');
+    }catch(e){
+      toast('Could not save receipt image.');
+    }
   },
   dispute:d=>{const t=(S.tx[d.a]||[]).find(x=>String(x.id)===String(d.i));if(!t)return;
     disputeTx={id:t.id,desc:t.desc,amt:t.amt};
