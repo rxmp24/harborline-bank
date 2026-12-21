@@ -1,12 +1,15 @@
-const CACHE_NAME = 'harborline-shell-v12';
+const CACHE_NAME = 'harborline-shell-v13';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=12',
-  './app.js?v=12',
-  './manifest.webmanifest?v=12',
-  './icons/icon-192.png?v=12',
-  './icons/icon-512.png?v=12'
+  './styles.css?v=13',
+  './app.js?v=13',
+  './manifest.webmanifest?v=13',
+  './apple-touch-icon.png',
+  './icons/hb-plane-180.png',
+  './icons/hb-plane-192.png',
+  './icons/hb-plane-512.png',
+  './icons/hb-plane-maskable-512.png'
 ];
 
 self.addEventListener('install', (event) => {
