@@ -223,7 +223,7 @@ async function loadUserData(authUser){
     sb.from('profiles').select('*').eq('id',uid).maybeSingle(),
     sb.from('accounts').select('*').eq('user_id',uid),
     sb.from('transactions').select('*').eq('user_id',uid).order('tx_date',{ascending:false}).order('id',{ascending:false}).limit(300),
-    sb.from('cards').select('*').eq('user_id',uid),
+    sb.from('cards').select('id,card_type,last4,exp,locked,online_enabled,intl_enabled,tap_enabled,replaced,autopay,autopay_kind').eq('user_id',uid),
     sb.from('recipients').select('*').eq('user_id',uid).order('created_at',{ascending:true}),
     sb.from('wire_recipients').select('*').eq('user_id',uid).order('created_at',{ascending:true}),
     sb.from('payees').select('*').eq('user_id',uid).order('created_at',{ascending:true}),
@@ -296,8 +296,8 @@ const unread=()=>S.alerts.filter(a=>!a.read).length;
 const nm=a=>`${a.name} ••${a.last4}`;
 
 /* ---------- sheets, toast ---------- */
-let idleOpen=false;
-function closeSheet(){const s=$('#scrim');if(s)s.remove()}
+let idleOpen=false,cardRevealT=null;
+function closeSheet(){if(cardRevealT){clearInterval(cardRevealT);cardRevealT=null}const s=$('#scrim');if(s)s.remove()}
 function openSheet(html,locked){
   closeSheet();
   const el=document.createElement('div');el.className='scrim';el.id='scrim';
@@ -695,17 +695,17 @@ function setImg(side,url){imgs[side]=url;const b=$(side==='front'?'#pf':'#pb');i
 Screens.cards=()=>{
   const d=S.cardState.debit,cc=S.a.cc,tab=cc?S.cardTab:'debit',CN=esc(S.user.name.toUpperCase());
   if(!S.has.chk)return{title:'Cards',tab:'cards',html:`<div class="card pc"><b>No cards yet</b><p class="hint" style="text-align:left;margin-top:6px">A debit card comes with Everyday Checking. Savings accounts don't have a card.</p></div>`};
-  const deb=`<div class="pcard ${d.locked?'locked':''}"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font:700 16px var(--display)">Harborline</span><span class="tapi">DEBIT ${ic('tap')}</span></div>
-    <div><div class="chip2"></div></div><div><div class="pn num">•••• •••• •••• ${S.card.last4}</div><div class="row2" style="margin-top:8px"><span>${CN}</span><span class="num">${S.card.exp}</span></div></div>
-    ${d.locked?`<div class="lock">${ic('lock')}${d.replaced?'Replacement on the way':'Card locked'}</div>`:''}</div>
+  const deb=`<button type="button" class="pcard card-tap ${d.locked?'locked':''}" data-act="cardAuth" data-a="debit" aria-label="View full debit card details"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font:700 16px var(--display)">Harborline</span><span class="tapi">DEBIT ${ic('tap')}</span></div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><div class="chip2"></div><span class="card-pill">${ic('eye','sm')} Tap for details</span></div><div><div class="pn num">•••• •••• •••• ${S.card.last4}</div><div class="row2" style="margin-top:8px"><span>${CN}</span><span class="num">${S.card.exp}</span></div></div>
+    ${d.locked?`<div class="lock">${ic('lock')}${d.replaced?'Replacement on the way':'Card locked'}</div>`:''}</button>
     <div class="card" style="margin-top:14px">
       ${[['locked','Lock card','Declines new purchases and ATM use',d.locked],['online','Online purchases','Allow card-not-present payments',d.online],['intl','International use','Allow purchases outside the US',d.intl],['tap','Tap to pay','Contactless payments',d.tap]].map(([k,t,s,v])=>`<div class="setrow"><span class="t"><b>${t}</b><small class="wrap">${s}</small></span><button class="sw" role="switch" aria-checked="${v}" aria-label="${t}" data-act="tgl" data-a="${k}"></button></div>`).join('')}</div>
     <div class="card" style="margin-top:14px">
       <button class="item" data-act="travel"><span class="t"><b>Travel notice</b><small>${S.travel.length?S.travel.map(t=>esc(t.dest)+' '+t.range).join(' · '):'Tell us where you are going'}</small></span>${ic('chev','chev sm')}</button>
       <div class="item"><span class="t"><b>Limits</b><small>$600 ATM · $5,000 purchases per day</small></span></div>
       <button class="item" data-act="lost"><span class="t"><b style="color:var(--bad)">Report lost or stolen</b><small>Locks this card and orders a new one</small></span>${ic('chev','chev sm')}</button></div>`;
-  const cre=!cc?'':`<div class="pcard cc"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font:700 16px var(--display)">Harborline</span><span class="tapi">REWARDS ${ic('tap')}</span></div>
-    <div><div class="chip2"></div></div><div><div class="pn num">•••• •••• •••• ${S.ccCard.last4}</div><div class="row2" style="margin-top:8px"><span>${CN}</span><span class="num">${S.ccCard.exp}</span></div></div></div>
+  const cre=!cc?'':`<button type="button" class="pcard cc card-tap" data-act="cardAuth" data-a="credit" aria-label="View full credit card details"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font:700 16px var(--display)">Harborline</span><span class="tapi">REWARDS ${ic('tap')}</span></div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><div class="chip2"></div><span class="card-pill">${ic('eye','sm')} Tap for details</span></div><div><div class="pn num">•••• •••• •••• ${S.ccCard.last4}</div><div class="row2" style="margin-top:8px"><span>${CN}</span><span class="num">${S.ccCard.exp}</span></div></div></button>
     <div class="acct-head" style="margin-top:14px"><small>Balance owed</small><div class="big num" style="font-size:30px">${money(cc.bal)}</div>
       <div class="meter"><i style="width:${cc.bal/cc.limit*100}%"></i></div>
       <div class="mini num"><div><b>${money(cc.avail)}</b>Available credit</div><div><b>${fm(cc.min)}</b>Minimum due</div><div><b>${dShort(cc.due)}</b>Due date</div></div>
@@ -1063,6 +1063,78 @@ const ACT={
     }
   },
   ctab:d=>{S.cardTab=d.a;render()},
+  cardAuth:d=>{
+    const kind=d.a==='credit'?'credit':'debit';
+    const label=kind==='credit'?'Rewards Credit':'Harborline Debit';
+    openSheet(`
+      <div class="center">
+        <div class="okmark" style="background:var(--brand-soft);color:var(--brand)">${ic('lock')}</div>
+        <h2 style="justify-content:center">Verify your password</h2>
+        <p class="hint" style="margin-top:6px;line-height:1.45">Enter your Harborline password to reveal the full card number, expiry date, and CVV for your <b>${label}</b> card.</p>
+      </div>
+      <form id="cardAuthForm" autocomplete="off">
+        <label class="f" for="cardPw">Password</label>
+        <div class="pw"><input id="cardPw" class="in" type="password" autocomplete="current-password" placeholder="Enter your password"><button type="button" data-act="eye" data-a="cardPw" aria-label="Show or hide password">${ic('eye','sm')}</button></div>
+        <div id="cardErr" class="err-box" role="alert" hidden></div>
+        <div class="btns"><button type="button" class="btn ghost" data-act="close">Cancel</button><button type="submit" class="btn" id="cardAuthBtn">Reveal details</button></div>
+      </form>`);
+    $('#cardAuthForm').addEventListener('submit',async e=>{
+      e.preventDefault();
+      const inp=$('#cardPw'),pw=inp?inp.value:'';
+      const errEl=$('#cardErr'),btn=$('#cardAuthBtn');
+      const showE=m=>{if(errEl){errEl.innerHTML=`${ic('warn','sm')}<span>${esc(m)}</span>`;errEl.hidden=false}};
+      if(errEl){errEl.hidden=true;errEl.innerHTML=''}
+      if(!pw){showE('Enter your password to continue.');if(inp)inp.focus();return}
+      btn.disabled=true;btn.textContent='Verifying…';
+      try{
+        const {error:authErr}=await sb.auth.signInWithPassword({email:S.email,password:pw});
+        if(authErr)throw new Error('Incorrect password. Please try again.');
+        const {data:card,error:cardErr}=await sb.from('cards').select('card_number,cvv,exp,last4,card_type').eq('user_id',S.uid).eq('card_type',kind).maybeSingle();
+        if(cardErr||!card||!card.card_number)throw new Error('Could not load card details right now.');
+        if(inp)inp.value='';
+        const fmtPan=String(card.card_number).replace(/(\d{4})(?=\d)/g,'$1 ');
+        const holder=S.user.name,holderUp=holder.toUpperCase();
+        const isCc=kind==='credit';
+        const expiresAt=Date.now()+60000;
+        openSheet(`
+          <div class="rcpt-head">
+            <span class="rcpt-brand"><span class="logo">${ic('brand','sm')}</span><span><b>${isCc?'Rewards Card':'Debit Card'}</b><small>Full card details</small></span></span>
+            <button class="x" data-act="close" aria-label="Close">${ic('x','sm')}</button>
+          </div>
+          <div class="pcard ${isCc?'cc':''}" style="margin-top:4px">
+            <div style="display:flex;justify-content:space-between;align-items:center"><span style="font:700 16px var(--display)">Harborline</span><span class="tapi">${isCc?'REWARDS':'DEBIT'} ${ic('tap')}</span></div>
+            <div><div class="chip2"></div></div>
+            <div>
+              <div class="pn num" style="letter-spacing:.11em">${esc(fmtPan)}</div>
+              <div class="row2" style="margin-top:10px">
+                <span>${esc(holderUp)}</span>
+                <span class="num" style="display:inline-flex;gap:14px"><span>EXP ${esc(card.exp)}</span><span>CVV ${esc(card.cvv)}</span></span>
+              </div>
+            </div>
+          </div>
+          <div class="card" style="margin-top:14px;padding:4px 16px 10px">
+            <dl class="rcpt-rows">
+              <div><dt>Card number</dt><dd class="num"><span>${esc(fmtPan)}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(card.card_number)}" aria-label="Copy card number">${ic('copy','sm')}</button></dd></div>
+              <div><dt>Cardholder</dt><dd><span>${esc(holder)}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(holder)}" aria-label="Copy cardholder name">${ic('copy','sm')}</button></dd></div>
+              <div><dt>Expiry date</dt><dd class="num"><span>${esc(card.exp)}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(card.exp)}" aria-label="Copy expiry date">${ic('copy','sm')}</button></dd></div>
+              <div><dt>Security code (CVV)</dt><dd class="num"><span>${esc(card.cvv)}</span><button class="rcpt-copy" data-act="copy" data-a="${esc(card.cvv)}" aria-label="Copy CVV">${ic('copy','sm')}</button></dd></div>
+            </dl>
+          </div>
+          <div class="card-sec-note">${ic('shield','sm')}<span>For your security, details auto-hide in <b id="cardHideSec" class="num">60</b>s</span></div>
+          <div class="btns" style="margin-top:14px"><button class="btn" data-act="close">Hide card details</button></div>`);
+        cardRevealT=setInterval(()=>{
+          const left=Math.ceil((expiresAt-Date.now())/1000);
+          const el=$('#cardHideSec');
+          if(el)el.textContent=Math.max(0,left);
+          if(left<=0){closeSheet();toast('Card details hidden for your security.')}
+        },1000);
+      }catch(err){
+        btn.disabled=false;btn.textContent='Reveal details';
+        showE(errMsg(err,'Could not verify password.'));
+        if(inp){inp.select();inp.focus()}
+      }
+    });
+  },
   tgl:async d=>{
     const c=S.cardState.debit;
     if(c.replaced&&d.a==='locked'){toast('Your card is locked until the replacement arrives.');return}
