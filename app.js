@@ -357,6 +357,11 @@ function success(title,msg,rows,ref){
     <dl class="kv">${rows.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}${ref?`<div><dt>Confirmation</dt><dd class="num">${ref}</dd></div>`:''}</dl>
     <div class="btns"><button class="btn" data-act="done">Done</button></div>`);
 }
+function pendingSheet(title,msg,rows,ref){
+  openSheet(`<div class="center"><div class="okmark" style="background:color-mix(in srgb,var(--accent) 20%,var(--surface));color:var(--accent)">${ic('clock')}</div><h2 style="justify-content:center">${title}</h2><p class="hint" style="margin-top:4px">${msg}</p></div>
+    <dl class="kv"><div><dt>Status</dt><dd><span class="status warn">Awaiting confirmation</span></dd></div>${rows.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}${ref?`<div><dt>Reference</dt><dd class="num">${ref}</dd></div>`:''}</dl>
+    <div class="btns"><button class="btn" data-act="done">Done</button></div>`);
+}
 const amt=(id='amt')=>{const v=(($('#'+id)||{}).value||'').replace(/[$,\s]/g,'');return /^\d+(\.\d{1,2})?$/.test(v)?r2(parseFloat(v)):NaN};
 function bindAmt(id='amt'){const i=$('#'+id);if(!i)return;i.addEventListener('blur',()=>{const a=amt(id);if(!isNaN(a))i.value=a.toFixed(2)})}
 const setErr=m=>{const e=$('#err');if(e)e.textContent=m||''};
@@ -462,7 +467,7 @@ function renderReceiptBlob(t,a){
       let y=cy+184;
       const pillBg=t.pending?'#FEF3DC':rc.isCredit?'#E3F6EE':'#DCEFF3';
       const pillFg=t.pending?'#9C6506':rc.isCredit?'#0F7B55':'#0A5E6E';
-      const pillTxt=t.pending?'PENDING':rc.isCredit?'CREDIT · SUCCESSFUL':'COMPLETED';
+      const pillTxt=t.pending?'PENDING · AWAITING CONFIRMATION':rc.isCredit?'CREDIT · SUCCESSFUL':'COMPLETED';
       g.font='700 17px Inter,system-ui,sans-serif';
       const pw=g.measureText(pillTxt).width+44;
       rrect(W/2-pw/2,y-22,pw,36,18);g.fillStyle=pillBg;g.fill();
@@ -1210,8 +1215,8 @@ const ACT={
     const t=(S.tx[d.a]||[]).find(x=>String(x.id)===String(d.i)),a=S.a[d.a];if(!t||!a)return;
     const rc=receiptInfo(t,a);
     const heroCls=t.pending?'pending':rc.isCredit?'credit':'';
-    const badgeIc=t.pending?'warn':rc.isCredit?'check':('c-'+(CAT[t.cat]?t.cat:'transfer'));
-    const pillTxt=t.pending?'Pending':rc.isCredit?'Credit · Successful':'Completed';
+    const badgeIc=t.pending?'clock':rc.isCredit?'check':('c-'+(CAT[t.cat]?t.cat:'transfer'));
+    const pillTxt=t.pending?'Pending · Awaiting confirmation':rc.isCredit?'Credit · Successful':'Completed';
     openSheet(`
       <div class="rcpt-head">
         <span class="rcpt-brand"><span class="logo">${ic('brand','sm')}</span><span><b>Harborline Bank</b><small>Transaction receipt</small></span></span>
@@ -1246,7 +1251,7 @@ const ACT={
     const rc=receiptInfo(t,a);
     const summary=[
       'Harborline Bank — Transaction Receipt',
-      `Status: ${t.pending?'Pending':rc.isCredit?'Credit · Successful':'Completed'}`,
+      `Status: ${t.pending?'Pending · Awaiting confirmation':rc.isCredit?'Credit · Successful':'Completed'}`,
       `Amount: ${rc.signedAmt}`,
       rc.sender?`From: ${rc.sender}`:`Description: ${t.desc}`,
       rc.remark?`Remark: ${rc.remark}`:null,
@@ -1349,29 +1354,35 @@ const ACT={
   /* send */
   pickR:d=>pickR(d.a),
   newR:()=>openSheet(`${sh('Add recipient')}<label class="f" for="rn">Name</label><input id="rn" class="in" maxlength="30"><label class="f" for="rc">Email or U.S. mobile number</label><input id="rc" class="in" autocapitalize="none" placeholder="name@example.com"><p class="err" id="err" role="alert"></p><button class="btn" data-act="saveR">Add recipient</button>`),
-  saveR:async()=>{const n=$('#rn').value.trim(),c=$('#rc').value.trim();
-    if(!n)return setErr('Enter the recipient\'s name.');
-    if(!(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c)||/^\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}$/.test(c)))return setErr('Enter a valid email address or 10-digit mobile number.');
+  saveR:async()=>{const rn=$('#rn'),rc=$('#rc'),n=rn.value.trim(),c=rc.value.trim();
+    rn.removeAttribute('aria-invalid');rc.removeAttribute('aria-invalid');
+    if(!n||!nameOk(n)){rn.setAttribute('aria-invalid','true');rn.focus();return setErr('Invalid format: Enter a valid recipient name (letters only).')}
+    const d=dig(c),isEmail=/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(c),isPhone=d.length===10&&!/^[01]/.test(d)&&!/^(\d)\1+$/.test(d)&&/^[\d\s().+-]+$/.test(c);
+    if(!isEmail&&!isPhone){rc.setAttribute('aria-invalid','true');rc.focus();return setErr('Invalid format: Enter a valid email address or 10-digit U.S. mobile number.')}
     const {error}=await sb.from('recipients').insert({user_id:S.uid,name:n,contact:c,enrolled:true});
     if(error)return setErr(error.message);
     await loadUserData();closeSheet();render();toast(n+' added')},
   sendReview:()=>{
-    const a=amt(),f=$('#from').value,memo=$('#memo').value.trim();
+    const a=amt(),f=$('#from').value,memo=$('#memo').value.trim(),ai=$('#amt');
+    if(ai)ai.removeAttribute('aria-invalid');
     if(!selR)return setErr('Choose who to pay.');
-    if(isNaN(a)||a<=0)return setErr('Enter an amount greater than $0.00.');
+    if(isNaN(a)||a<=0){if(ai){ai.setAttribute('aria-invalid','true');ai.focus()}return setErr('Invalid format: Enter a valid dollar amount (e.g. 250.00).')}
     if(a>S.a[f].avail)return setErr(`You only have ${fm(S.a[f].avail)} available in ${S.a[f].name}.`);
     setErr('');
-    review('Review payment',[['To',esc(selR.name)],['Sent to',esc(selR.to)],['Amount',`<span class="num">${fm(a)}</span>`],['From',esc(nm(S.a[f]))],['Arrives',selR.enrolled?'Within minutes':'When they enroll (up to 14 days)'],...(memo?[['Note',esc(memo)]]:[])],'Yes, send '+fm(a),async()=>{
+    review('Review payment',[['To',esc(selR.name)],['Sent to',esc(selR.to)],['Amount',`<span class="num">${fm(a)}</span>`],['From',esc(nm(S.a[f]))],['Status','Pending · Awaiting confirmation'],...(memo?[['Note',esc(memo)]]:[])],'Yes, send '+fm(a),async()=>{
       const ref=code('SD'),R=selR;
       const {error}=await sb.rpc('execute_p2p_send',{p_from_code:f,p_recipient_name:R.name,p_amount:a,p_memo:memo,p_ref:ref});
       if(error)throw new Error(error.message);
       await loadUserData();
-      success('Payment sent',R.enrolled?esc(R.name)+' will get it within minutes.':esc(R.name)+' has 14 days to enroll and accept.',[['To',esc(R.name)],['Amount',`<span class="num">${fm(a)}</span>`]],ref);
+      pendingSheet('Transaction pending','Awaiting confirmation. We\'ll notify you once your payment to '+esc(R.name)+' settles.',[['To',esc(R.name)],['Amount',`<span class="num">${fm(a)}</span>`]],ref);
     },'',`Are you sure you want to send <b>${fm(a)}</b> to <b>${esc(selR.name)}</b>? Payments cannot be reversed once sent.`);
   },
   /* bills */
   newPayee:()=>openSheet(`${sh('Add a payee')}<label class="f" for="pn">Company or person</label><input id="pn" class="in" maxlength="40"><label class="f" for="pa">Account number</label><input id="pa" class="in" inputmode="numeric" maxlength="17"><p class="err" id="err" role="alert"></p><button class="btn" data-act="savePayee">Add payee</button>`),
-  savePayee:async()=>{const n=$('#pn').value.trim(),a=$('#pa').value.trim();if(!n)return setErr('Enter a name.');if(!/^\d{6,17}$/.test(a))return setErr('Account numbers are 6 to 17 digits.');
+  savePayee:async()=>{const pn=$('#pn'),pa=$('#pa'),n=pn.value.trim(),a=pa.value.trim();
+    pn.removeAttribute('aria-invalid');pa.removeAttribute('aria-invalid');
+    if(!bankOk(n)){pn.setAttribute('aria-invalid','true');pn.focus();return setErr('Invalid format: Enter a valid company or recipient name.')}
+    if(!/^\d{6,17}$/.test(a)||/^0+$/.test(a)){pa.setAttribute('aria-invalid','true');pa.focus();return setErr('Invalid format: Account number must be 6 to 17 digits.')}
     const {error}=await sb.from('payees').insert({user_id:S.uid,name:n,category:'Account ••'+a.slice(-4),account_number_last4:a.slice(-4)});
     if(error)return setErr(error.message);
     await loadUserData();closeSheet();render();toast(n+' added')},
@@ -1456,13 +1467,53 @@ function sameDayOk(cut){const e=etNow();return !['Sat','Sun'].includes(e.dow)&&e
 const gv=id=>{const e=$('#'+id);return e?e.value.trim():''};
 function ibanOk(v,cc){
   const s=v.replace(/\s+/g,'').toUpperCase();
-  if(!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s))return 'Check the IBAN. It starts with 2 letters and 2 digits.';
-  if(s.slice(0,2)!==cc)return 'That IBAN doesn\'t match the country you chose.';
-  if(s.length!==CT[cc][3])return `${CT[cc][0]} IBANs have ${CT[cc][3]} characters.`;
+  if(!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s))return `Invalid format: Enter a valid ${CT[cc][0]} IBAN (starts with ${cc} followed by 2 check digits).`;
+  if(s.slice(0,2)!==cc)return `Invalid format: ${CT[cc][0]} IBANs must start with "${cc}".`;
+  if(s.length!==CT[cc][3])return `Invalid format: ${CT[cc][0]} IBANs must be exactly ${CT[cc][3]} characters.`;
   const n=(s.slice(4)+s.slice(0,4)).replace(/[A-Z]/g,c=>c.charCodeAt(0)-55);let m=0;for(const ch of n)m=(m*10+(+ch))%97;
-  return m===1||'That IBAN doesn\'t look right. Check each character.';
+  return m===1||`Invalid format: That ${CT[cc][0]} IBAN failed checksum verification.`;
 }
-const nameOk=v=>/^[\p{L} .'\-,]{2,60}$/u.test(v);
+const nameOk=v=>/^[\p{L} .'\-,]{2,60}$/u.test(v)&&/[\p{L}]{2}/u.test(v);
+const bankOk=v=>/^[\p{L}\d .,&'\/\-]{2,50}$/u.test(v)&&/[\p{L}]{2}/u.test(v);
+const streetOk=v=>v.length>=5&&/\d/.test(v)&&/[\p{L}]{2}/u.test(v)&&/^[\p{L}\d .,#\-'\/]{5,60}$/u.test(v);
+const cityOk=v=>/^[\p{L} .'\-]{2,40}$/u.test(v)&&/[\p{L}]{2}/u.test(v);
+const zipUsOk=v=>/^\d{5}(-\d{4})?$/.test(v)&&!/^0{5}/.test(v);
+const INTL_POST={
+  GB:[/^[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}$/i,'SW1A 1AA'],
+  CA:[/^[A-Z]\d[A-Z]\s?\d[A-Z]\d$/i,'K1A 0B1'],
+  NL:[/^\d{4}\s?[A-Z]{2}$/i,'1012 JS'],
+  PT:[/^\d{4}-\d{3}$/,'1100-148'],
+  IE:[/^[A-Z0-9]{3}\s?[A-Z0-9]{4}$/i,'D02 X285'],
+  JP:[/^\d{3}-?\d{4}$/,'100-0001'],
+  DE:[/^\d{5}$/,'10115'],FR:[/^\d{5}$/,'75001'],ES:[/^\d{5}$/,'28001'],IT:[/^\d{5}$/,'00118'],MX:[/^\d{5}$/,'06500'],
+  AT:[/^\d{4}$/,'1010'],BE:[/^\d{4}$/,'1000'],AU:[/^\d{4}$/,'2000'],
+  IN:[/^\d{6}$/,'110001'],NG:[/^\d{6}$/,'100001'],
+  GH:[/^[A-Z0-9\- ]{3,12}$/i,'GA-183-8164']
+};
+function intlPostOk(v,cc){
+  const rule=INTL_POST[cc];
+  if(!rule)return /^[A-Z0-9\- ]{3,12}$/i.test(v)||'Invalid format: Enter a valid postal code.';
+  return rule[0].test(v)||`Invalid format: Enter a valid ${CT[cc][0]} postal code (e.g. ${rule[1]}).`;
+}
+const INTL_ACCT={
+  NG:[/^\d{10}$/,'10-digit NUBAN account number','0123456789'],
+  GH:[/^\d{10,16}$/,'10 to 16-digit bank account number','012345678901'],
+  MX:[/^\d{18}$/,'18-digit CLABE number','032180000118359719'],
+  JP:[/^\d{7}$/,'7-digit bank account number','1234567'],
+  CA:[/^\d{7,12}$/,'7 to 12-digit account number','123456789'],
+  AU:[/^\d{6,10}$/,'6 to 10-digit account number','12345678'],
+  IN:[/^\d{9,18}$/,'9 to 18-digit account number','123456789012']
+};
+function intlAcctOk(v,cc){
+  const clean=v.replace(/\s+/g,'');
+  const rule=INTL_ACCT[cc];
+  if(rule){
+    if(!rule[0].test(clean)||/^0+$/.test(clean))return `Invalid format: ${CT[cc][0]} requires a ${rule[1]}.`;
+    return true;
+  }
+  if(!/^\d{6,20}$/.test(clean)||/^0+$/.test(clean))return 'Invalid format: Enter a valid 6 to 20-digit account number.';
+  return true;
+}
 
 /* form helpers */
 const FI=(id,l,o={})=>`<label class="f" for="${id}">${l}</label><input id="${id}" class="in" autocomplete="off" ${o.m?`maxlength="${o.m}"`:''} ${o.i?`inputmode="${o.i}"`:''} ${o.p?`placeholder="${o.p}"`:''}>${o.h?`<p class="fh">${o.h}</p>`:''}`;
@@ -1593,16 +1644,18 @@ function wChg(){
     const cur=cs.value,sepa=fc==='EUR'&&cur==='EUR'&&eu,cc=gv('w-country');
     $('#cur').textContent=cur==='EUR'?'€':'$';
     $('[data-w=bic]').hidden=sepa;$('[data-w=fee]').hidden=sepa;
-    const iban=info&&info[3];
-    const lab=$('label[for=w-acct]');lab.textContent=iban?'IBAN':'Account number';
-    $('#w-acct').placeholder=iban?(cc==='DE'?'DE89 3704 0044 0532 0130 00':cc+'00 0000 0000 0000'):'';
-    const h=$('#w-acct').nextElementSibling;if(h&&h.classList.contains('fh'))h.textContent=iban?'Enter the recipient\'s IBAN.':(cc?'Account number as shown by the recipient\'s bank.':'');
+    const iban=info&&info[3],ar=INTL_ACCT[cc],pr=INTL_POST[cc];
+    const lab=$('label[for=w-acct]');lab.textContent=iban?'IBAN':(cc==='MX'?'CLABE number':cc==='NG'?'NUBAN account number':'Account number');
+    $('#w-acct').placeholder=iban?(cc==='DE'?'DE89 3704 0044 0532 0130 00':cc+'00 0000 0000 0000'):(ar?ar[2]:'');
+    const h=$('#w-acct').nextElementSibling;if(h&&h.classList.contains('fh'))h.textContent=iban?`Enter the recipient's ${CT[cc][3]}-character IBAN.`:(ar?`Enter the recipient's ${ar[1]}.`:(cc?'Account number as shown by the recipient\'s bank.':''));
+    const pe=$('#w-post');if(pe)pe.placeholder=pr?pr[1]:'';
   }
   drawQuote();
 }
-document.addEventListener('input',e=>{if(e.target.closest&&e.target.closest('#wf'))wChg()});
+document.addEventListener('input',e=>{if(e.target.closest&&e.target.closest('#wf')){e.target.removeAttribute('aria-invalid');wChg()}});
 document.addEventListener('change',e=>{
   const t=e.target;if(!t.closest||!t.closest('#wf'))return;
+  t.removeAttribute('aria-invalid');
   if(t.id==='w-saved'){
     const r=S.payto.find(x=>x.id===t.value);
     if(r){Object.entries(r.f).forEach(([k,v])=>{const el=$('#'+k);if(el)el.value=v});wChg()}
@@ -1611,51 +1664,55 @@ document.addEventListener('change',e=>{
 });
 
 /* ----- validate + review ----- */
-function vCommon(){
-  if(!gv('w-name')||!nameOk(gv('w-name')))return 'Enter the recipient\'s full name.';
-  return null;
+function failField(id,msg){
+  const el=$('#'+id);
+  if(el){el.setAttribute('aria-invalid','true');el.focus()}
+  return setErr(msg);
 }
 function reviewSend(kind){
-  const F0=S.a[gv('w-from')];if(!F0)return setErr('Choose an account to send from.');
-  const name=gv('w-name'),a=amt();let err=vCommon();
-  const lim=kind==='wireintl'?'intl':kind==='wireus'?'wire':'ach';
-  if(!err){
-    if(kind==='ach'||kind==='wireus'){
-      if(kind==='wireus'){
-        if(gv('w-street').length<4)err='Enter the recipient\'s street address.';
-        else if(gv('w-city').length<2)err='Enter the recipient\'s city.';
-        else if(!gv('w-state'))err='Choose the recipient\'s state.';
-        else if(!/^\d{5}$/.test(gv('w-post')))err='Enter a 5-digit ZIP code.';
-      }
-      if(!err&&gv('w-bank').length<2)err='Enter the recipient\'s bank name.';
-      if(!err){const r=abaOk(gv('w-rout'));if(r!==true)err=r}
-      if(!err&&!/^\d{4,17}$/.test(gv('w-acct')))err='Account numbers have 4 to 17 digits.';
-    }else{
-      const ct=gv('w-country'),info=CT[ct];
-      if(!info)err='Choose the recipient\'s country.';
-      else if(gv('w-street').length<4)err='Enter the recipient\'s street address.';
-      else if(gv('w-city').length<2)err='Enter the recipient\'s city.';
-      else if(gv('w-bank').length<2)err='Enter the recipient\'s bank name.';
-      else{
-        const q=intlQuote();
-        if(!q.sepa){const b=gv('w-bic').toUpperCase();if(!/^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(b))err='Enter a valid SWIFT/BIC code (8 or 11 characters).';else if(b.slice(4,6)!==ct)err='That SWIFT/BIC code belongs to a bank in another country.'}
-        if(!err){if(info[3]){const r=ibanOk(gv('w-acct'),ct);if(r!==true)err=r}else if(!/^\d{6,20}$/.test(gv('w-acct').replace(/\s+/g,'')))err='Enter the recipient\'s account number (6 to 20 digits).'}
-        if(!err&&!gv('w-purpose'))err='Choose the purpose of payment.';
-        if(!err&&q.err)err=q.err;
-      }
+  $$('#wf [aria-invalid]').forEach(el=>el.removeAttribute('aria-invalid'));
+  const F0=S.a[gv('w-from')];if(!F0)return failField('w-from','Choose an account to send from.');
+  const name=gv('w-name'),a=amt();
+  if(!name||!nameOk(name))return failField('w-name','Invalid format: Enter a valid recipient full name (letters only).');
+  if(kind==='ach'||kind==='wireus'){
+    if(kind==='wireus'){
+      if(!streetOk(gv('w-street')))return failField('w-street','Invalid format: Enter a valid street address (e.g. 123 Main St).');
+      if(!cityOk(gv('w-city')))return failField('w-city','Invalid format: Enter a valid city name (letters only).');
+      if(!gv('w-state'))return failField('w-state','Choose the recipient\'s state.');
+      if(!zipUsOk(gv('w-post')))return failField('w-post','Invalid format: Enter a valid 5-digit U.S. ZIP code.');
     }
+    if(!bankOk(gv('w-bank')))return failField('w-bank','Invalid format: Enter a valid bank name.');
+    const r=abaOk(gv('w-rout'));if(r!==true)return failField('w-rout',r);
+    const ac=gv('w-acct');
+    if(!/^\d{4,17}$/.test(ac)||/^0+$/.test(ac))return failField('w-acct','Invalid format: Account number must be 4 to 17 digits.');
+  }else{
+    const ct=gv('w-country'),info=CT[ct];
+    if(!info)return failField('w-country','Choose the recipient\'s country.');
+    if(!streetOk(gv('w-street')))return failField('w-street','Invalid format: Enter a valid street address (e.g. 123 High St).');
+    if(!cityOk(gv('w-city')))return failField('w-city','Invalid format: Enter a valid city name (letters only).');
+    const pr=intlPostOk(gv('w-post'),ct);if(pr!==true)return failField('w-post',pr);
+    if(!bankOk(gv('w-bank')))return failField('w-bank','Invalid format: Enter a valid bank name.');
+    const q=intlQuote();
+    if(!q.sepa){
+      const b=gv('w-bic').replace(/\s+/g,'').toUpperCase();
+      if(!/^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(b))return failField('w-bic','Invalid format: SWIFT/BIC must be 8 or 11 characters (e.g. DEUTDEFF).');
+      if(b.slice(4,6)!==ct)return failField('w-bic',`Invalid format: SWIFT/BIC country code must match ${info[0]} (${ct}).`);
+    }
+    if(info[3]){const ir=ibanOk(gv('w-acct'),ct);if(ir!==true)return failField('w-acct',ir)}
+    else{const ar=intlAcctOk(gv('w-acct'),ct);if(ar!==true)return failField('w-acct',ar)}
+    if(!gv('w-purpose'))return failField('w-purpose','Choose the purpose of payment.');
+    if(q.err)return setErr(q.err);
   }
-  if(!err&&(isNaN(a)||a<=0))err='Enter an amount greater than zero.';
-  if(err)return setErr(err);
+  if(isNaN(a)||a<=0)return failField('amt','Invalid format: Enter a valid amount (e.g. 250.00).');
   const Q=kind==='wireintl'?intlQuote():usQuote(kind),fcur=kind==='wireintl'?Q.fc:'USD';
-  if(Q.total>F0.avail)return setErr(`You need ${fc$(fcur,Q.total)} including fees, but only have ${fc$(fcur,F0.avail)} available in ${F0.name}.`);
+  if(Q.total>F0.avail)return failField('amt',`You need ${fc$(fcur,Q.total)} including fees, but only have ${fc$(fcur,F0.avail)} available in ${F0.name}.`);
   setErr('');
   const f=gv('w-from'),acctRaw=gv('w-acct').replace(/\s+/g,'').toUpperCase();
   const last4=acctRaw.slice(-4);
   let rows,title;
   if(kind==='wireintl'){
     title='Review international transfer';
-    rows=[['To',esc(name)],['Country',esc(CT[gv('w-country')][0])],['Bank',esc(gv('w-bank'))+(Q.sepa?'':' · '+esc(gv('w-bic').toUpperCase()))],[CT[gv('w-country')][3]?'IBAN':'Account','••••'+esc(last4)],
+    rows=[['To',esc(name)],['Country',esc(CT[gv('w-country')][0])],['Bank',esc(gv('w-bank'))+(Q.sepa?'':' · '+esc(gv('w-bic').replace(/\s+/g,'').toUpperCase()))],[CT[gv('w-country')][3]?'IBAN':'Account','••••'+esc(last4)],
       ['Recipient gets',`<span class="num">${fc$(Q.cur,Q.a)}</span>`],...(Q.conv?[['Exchange rate',`<span class="num">1 EUR = ${fxBuy().toFixed(4)} USD</span>`]]:[]),
       ['Fee',`<span class="num">${Q.sepa?'Free':fc$(Q.fc,Q.fee)}</span>`],['Total from you',`<b class="num">${fc$(Q.fc,Q.total)}</b>`],['From',esc(nm(Q.F))],['Arrives',Q.sepa?dLong(addBiz(T,1)):dShort(addBiz(T,1))+' to '+dShort(addBiz(T,3))]];
   }else if(kind==='wireus'){
@@ -1686,8 +1743,8 @@ async function finishSend(kind,Q,f,name,last4){
   }
   await loadUserData();
   const amtTxt=kind==='wireintl'?fc$(Q.cur,Q.a):fm(Q.a);
-  const rows=[['To',esc(name)],[kind==='wireintl'?'Recipient gets':'Amount',`<span class="num">${amtTxt}</span>`],['Total from you',`<span class="num">${fc$(ccy,Q.total)}</span>`],['Arrives',kind==='wireintl'?(Q.sepa?dLong(addBiz(T,1)):dShort(addBiz(T,1))+' to '+dShort(addBiz(T,3))):esc(Q.arr)]];
-  success(kind==='ach'?'Transfer sent':kind==='wireus'?'Wire sent':'Transfer on its way',kind==='wireintl'?'Keep the tracking number. You can use it to follow the payment.':'We\'ll let you know when it arrives.',kind==='wireintl'?[...rows,['Tracking number',`<span class="num" style="font-size:12px;word-break:break-all;text-align:right">${ref}</span>`]]:rows,kind==='wireintl'?'':ref);
+  const rows=[['To',esc(name)],[kind==='wireintl'?'Recipient gets':'Amount',`<span class="num">${amtTxt}</span>`],['Total from you',`<span class="num">${fc$(ccy,Q.total)}</span>`],['Est. arrival',kind==='wireintl'?(Q.sepa?dLong(addBiz(T,1)):dShort(addBiz(T,1))+' to '+dShort(addBiz(T,3))):esc(Q.arr)]];
+  pendingSheet('Transaction pending','Awaiting confirmation. Your transfer to '+esc(name)+' is being verified and processed.',kind==='wireintl'?[...rows,['Tracking number',`<span class="num" style="font-size:12px;word-break:break-all;text-align:right">${ref}</span>`]]:rows,kind==='wireintl'?'':ref);
 }
 
 /* ----- euro account ----- */
@@ -1727,9 +1784,13 @@ const yearsAgo=n=>{const d=new Date(T);d.setFullYear(d.getFullYear()-n);return i
 const OPT=a=>a.map(x=>Array.isArray(x)?x:[x,x]);
 const nameV=v=>/^[A-Za-z][A-Za-z .'-]{0,29}$/.test(v)||'Use letters only, as it appears on your ID.';
 function abaOk(v){
-  const d=dig(v);if(d.length!==9)return 'Routing numbers have 9 digits.';
+  const d=dig(v);
+  if(d.length!==9||/^0+$/.test(d))return 'Invalid format: Routing number must be 9 digits.';
+  const p=+d.slice(0,2);
+  const validPrefix=(p>=0&&p<=12)||(p>=21&&p<=32)||(p>=61&&p<=72)||p===80;
   const n=d.split('').map(Number);
-  return (3*(n[0]+n[3]+n[6])+7*(n[1]+n[4]+n[7])+(n[2]+n[5]+n[8]))%10===0||'That routing number doesn\'t look right. Check the digits.';
+  const checkOk=(3*(n[0]+n[3]+n[6])+7*(n[1]+n[4]+n[7])+(n[2]+n[5]+n[8]))%10===0;
+  return (validPrefix&&checkOk)||'Invalid format: Enter a valid 9-digit ABA routing number.';
 }
 const pwRules=v=>{const u=String(val('user')||'').toLowerCase();return[
   ['At least 8 characters',v.length>=8],['Upper and lowercase letters',/[A-Z]/.test(v)&&/[a-z]/.test(v)],
