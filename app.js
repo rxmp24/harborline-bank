@@ -463,7 +463,7 @@ Screens.security=()=>{
     ${row('lowbal','Low balance','Alert when Checking falls below '+fm(p.lowAmt))}${row('large','Large purchases','Alert for any transaction over '+fm(p.largeAmt))}${row('paper','Paperless statements','View statements in the app only')}</div></div>
   <div class="sec"><h2>Signed-in devices</h2><div class="card">
     <div class="item"><span class="t"><b>This browser</b><small>Active session · ${S.sessionAt?dShort(S.sessionAt):'now'}</small></span><span class="status">Active</span></div></div></div>
-  <p class="note">For your safety you're signed out after 3 minutes of inactivity.</p>`};
+  <p class="note">For your safety you're signed out after 5 minutes of inactivity.</p>`};
 };
 
 Screens.statements=()=>({title:'Statements',parent:'more',tab:'more',html:`
@@ -603,16 +603,44 @@ async function signout(msg){
   showLogin();if(msg)toast(msg);
 }
 
-/* ---------- idle timeout ---------- */
-let idleT,cd;
-function bump(){clearTimeout(idleT);if(!S.user||idleOpen)return;idleT=setTimeout(warn,150000)}
-function warn(){
-  if(!S.user)return;idleOpen=true;let n=30;
-  openSheet(`<div class="center"><h2 style="justify-content:center">Still there?</h2><p class="hint" style="margin-top:6px">For your security we'll sign you out in <b id="cdn" class="num">${n}</b> seconds.</p></div>
-    <div class="btns"><button class="btn ghost" data-act="outNow">Sign out</button><button class="btn" data-act="stay">Stay signed in</button></div>`,true);
-  cd=setInterval(()=>{n--;const e=$('#cdn');if(e)e.textContent=n;if(n<=0){clearInterval(cd);signout('You were signed out for inactivity.')}},1000);
+/* ---------- idle timeout (5 minutes total, warns at 4m30s) ---------- */
+const IDLE_TOTAL=5*60*1000,IDLE_WARN=4.5*60*1000;
+let idleT,cd,lastActive=Date.now();
+function bump(){
+  clearTimeout(idleT);
+  lastActive=Date.now();
+  if(!S.user||idleOpen)return;
+  idleT=setTimeout(checkIdle,IDLE_WARN);
 }
-['pointerdown','keydown','scroll'].forEach(ev=>addEventListener(ev,()=>{if(!idleOpen)bump()},{passive:true,capture:true}));
+function checkIdle(){
+  if(!S.user)return;
+  const elapsed=Date.now()-lastActive;
+  if(elapsed>=IDLE_TOTAL){
+    clearTimeout(idleT);clearInterval(cd);
+    signout('You were signed out after 5 minutes of inactivity.');
+    return;
+  }
+  if(elapsed>=IDLE_WARN&&!idleOpen){
+    warn(Math.max(1,Math.ceil((IDLE_TOTAL-elapsed)/1000)));
+  }else if(!idleOpen){
+    clearTimeout(idleT);
+    idleT=setTimeout(checkIdle,IDLE_WARN-elapsed);
+  }
+}
+function warn(secs=30){
+  if(!S.user)return;idleOpen=true;
+  openSheet(`<div class="center"><h2 style="justify-content:center">Still there?</h2><p class="hint" style="margin-top:6px">For your security we'll sign you out in <b id="cdn" class="num">${secs}</b> seconds.</p></div>
+    <div class="btns"><button class="btn ghost" data-act="outNow">Sign out</button><button class="btn" data-act="stay">Stay signed in</button></div>`,true);
+  clearInterval(cd);
+  cd=setInterval(()=>{
+    const left=Math.ceil((IDLE_TOTAL-(Date.now()-lastActive))/1000);
+    const e=$('#cdn');if(e)e.textContent=Math.max(0,left);
+    if(left<=0){clearInterval(cd);signout('You were signed out after 5 minutes of inactivity.')}
+  },1000);
+}
+['pointerdown','touchstart','keydown','scroll'].forEach(ev=>addEventListener(ev,()=>{if(S.user&&!idleOpen)bump()},{passive:true,capture:true}));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.user)checkIdle()});
+addEventListener('focus',()=>{if(S.user)checkIdle()});
 
 /* ---------- actions ---------- */
 let disputeTx=null;
