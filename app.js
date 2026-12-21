@@ -37,7 +37,7 @@ const S={
   user:null,uid:null,email:'',phone4:'0000',hide:false,showNums:false,cardTab:'debit',flt:'all',q:'',prefill:null,
   a:{},tx:{chk:[],sav:[],cc:[],eur:[]},recips:[],sentToday:0,lim:{ach:0,wire:0,intl:0},payto:[],payees:[],sched:[],alerts:[],
   cardState:{debit:{locked:false,online:true,intl:false,tap:true,replaced:false},autopay:false,autoKind:'min'},
-  travel:[],prefs:defaultPrefs(),has:{chk:0,sav:0,cc:0},card:{last4:'0000',exp:'--/--'},ccCard:{last4:'0000',exp:'--/--'},
+  travel:[],passkeys:[],prefs:defaultPrefs(),has:{chk:0,sav:0,cc:0},card:{last4:'0000',exp:'--/--'},ccCard:{last4:'0000',exp:'--/--'},
   fresh:true,since:T.getFullYear(),failed:0,lockUntil:0,introDone:false,sessionAt:null
 };
 try{if(localStorage.getItem('hl-intro')==='1'||localStorage.getItem('hl-has-account')==='1'||localStorage.getItem('hl-user'))S.introDone=true}catch(e){}
@@ -91,14 +91,122 @@ function resetState(){
   S.user=null;S.uid=null;S.email='';S.phone4='0000';S.hide=false;S.showNums=false;S.cardTab='debit';S.flt='all';S.q='';S.prefill=null;
   S.a={};S.tx={chk:[],sav:[],cc:[],eur:[]};S.recips=[];S.sentToday=0;S.lim={ach:0,wire:0,intl:0};S.payto=[];S.payees=[];S.sched=[];S.alerts=[];
   S.cardState={debit:{locked:false,online:true,intl:false,tap:true,replaced:false},autopay:false,autoKind:'min'};
-  S.travel=[];S.prefs=defaultPrefs();S.has={chk:0,sav:0,cc:0};S.card={last4:'0000',exp:'--/--'};S.ccCard={last4:'0000',exp:'--/--'};
+  S.travel=[];S.passkeys=[];S.prefs=defaultPrefs();S.has={chk:0,sav:0,cc:0};S.card={last4:'0000',exp:'--/--'};S.ccCard={last4:'0000',exp:'--/--'};
   S.fresh=true;S.since=T.getFullYear();S.sessionAt=null;
+}
+/* ---------- WebAuthn / Passkey Biometrics ---------- */
+const PASSKEY_FN=SUPABASE_URL+'/functions/v1/passkey-auth';
+const webAuthnOk=()=>!!(window.PublicKeyCredential&&navigator.credentials&&location.protocol.startsWith('http'));
+function b64uToBuf(s){
+  const pad='='.repeat((4-(s.length%4))%4);
+  const bin=atob((s+pad).replace(/-/g,'+').replace(/_/g,'/'));
+  const out=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);
+  return out;
+}
+function bufToB64u(buf){
+  const bytes=new Uint8Array(buf);let bin='';
+  for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function deviceLabel(){
+  const ua=navigator.userAgent||'';
+  if(/iphone/i.test(ua))return 'iPhone (Face ID / Touch ID)';
+  if(/ipad/i.test(ua))return 'iPad (Face ID / Touch ID)';
+  if(/android/i.test(ua))return 'Android device';
+  if(/macintosh|mac os/i.test(ua))return 'Mac (Touch ID)';
+  if(/windows/i.test(ua))return 'Windows (Windows Hello)';
+  return 'This device';
+}
+async function callPasskeyFn(payload,withAuth){
+  const hdrs={'Content-Type':'application/json',apikey:SUPABASE_KEY};
+  if(withAuth){
+    const {data:{session}}=await sb.auth.getSession();
+    if(!session?.access_token)throw new Error('Please sign in first.');
+    hdrs.Authorization='Bearer '+session.access_token;
+  }
+  const res=await fetch(PASSKEY_FN,{method:'POST',headers:hdrs,body:JSON.stringify(payload)});
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok||data.error)throw new Error(data.error||'Biometric authentication failed.');
+  return data;
+}
+async function registerPasskey(){
+  if(!webAuthnOk())throw new Error('Biometrics requires HTTPS on a supported browser.');
+  const avail=await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(()=>false);
+  if(!avail)throw new Error('This device does not have Face ID, Touch ID, or biometrics set up.');
+  const {options,challengeId}=await callPasskeyFn({action:'register-options'},true);
+  const pubKey={
+    ...options,
+    challenge:b64uToBuf(options.challenge),
+    user:{...options.user,id:b64uToBuf(options.user.id)},
+    excludeCredentials:(options.excludeCredentials||[]).map(c=>({...c,id:b64uToBuf(c.id)}))
+  };
+  let cred;
+  try{cred=await navigator.credentials.create({publicKey:pubKey})}
+  catch(e){
+    if(e.name==='NotAllowedError')throw new Error('Biometric setup was cancelled.');
+    if(e.name==='InvalidStateError')throw new Error('This device is already enabled for Face ID / Biometrics.');
+    throw new Error(e.message||'Could not access device biometrics.');
+  }
+  if(!cred)throw new Error('No biometric credential was created.');
+  const resp={
+    id:cred.id,
+    rawId:bufToB64u(cred.rawId),
+    type:cred.type,
+    authenticatorAttachment:cred.authenticatorAttachment||undefined,
+    clientExtensionResults:cred.getClientExtensionResults?cred.getClientExtensionResults():{},
+    response:{
+      clientDataJSON:bufToB64u(cred.response.clientDataJSON),
+      attestationObject:bufToB64u(cred.response.attestationObject),
+      transports:cred.response.getTransports?cred.response.getTransports():['internal']
+    }
+  };
+  await callPasskeyFn({action:'register-verify',challengeId,response:resp,label:deviceLabel()},true);
+  try{localStorage.setItem('hl-bio-ready','1')}catch(e){}
+  await loadUserData();
+}
+async function loginWithPasskey(){
+  if(!webAuthnOk())throw new Error('Biometrics requires HTTPS on a supported browser.');
+  const idInput=$('#u');
+  const identifier=(idInput?idInput.value.trim().toLowerCase():'')||'';
+  const {options,challengeId}=await callPasskeyFn({action:'login-options',identifier},false);
+  const pubKey={
+    ...options,
+    challenge:b64uToBuf(options.challenge),
+    ...(options.allowCredentials?{allowCredentials:options.allowCredentials.map(c=>({...c,id:b64uToBuf(c.id)}))}:{})
+  };
+  let cred;
+  try{cred=await navigator.credentials.get({publicKey:pubKey})}
+  catch(e){
+    if(e.name==='NotAllowedError')throw new Error('Biometric sign-in was cancelled.');
+    throw new Error(e.message||'Biometric sign-in failed.');
+  }
+  if(!cred)throw new Error('Biometric sign-in failed.');
+  const resp={
+    id:cred.id,
+    rawId:bufToB64u(cred.rawId),
+    type:cred.type,
+    authenticatorAttachment:cred.authenticatorAttachment||undefined,
+    clientExtensionResults:cred.getClientExtensionResults?cred.getClientExtensionResults():{},
+    response:{
+      clientDataJSON:bufToB64u(cred.response.clientDataJSON),
+      authenticatorData:bufToB64u(cred.response.authenticatorData),
+      signature:bufToB64u(cred.response.signature),
+      userHandle:cred.response.userHandle?bufToB64u(cred.response.userHandle):undefined
+    }
+  };
+  const verified=await callPasskeyFn({action:'login-verify',challengeId,response:resp},false);
+  const {data,error}=await sb.auth.verifyOtp({token_hash:verified.token_hash,type:'magiclink'});
+  if(error||!data?.user)throw new Error(error?.message||'Could not complete biometric sign-in.');
+  try{localStorage.setItem('hl-bio-ready','1')}catch(e){}
+  markHasAccount();
+  await enter(data.user);
 }
 async function loadUserData(authUser){
   const u=authUser||(await sb.auth.getUser()).data.user;
   if(!u)return false;
   const uid=u.id;
-  const [profR,acctR,txR,cardR,recR,wireR,payR,schedR,alR,trvR,limR]=await Promise.all([
+  const [profR,acctR,txR,cardR,recR,wireR,payR,schedR,alR,trvR,limR,pkR]=await Promise.all([
     sb.from('profiles').select('*').eq('id',uid).maybeSingle(),
     sb.from('accounts').select('*').eq('user_id',uid),
     sb.from('transactions').select('*').eq('user_id',uid).order('tx_date',{ascending:false}).order('id',{ascending:false}).limit(300),
@@ -109,7 +217,8 @@ async function loadUserData(authUser){
     sb.from('scheduled_payments').select('*').eq('user_id',uid).eq('status','scheduled').order('scheduled_date',{ascending:true}),
     sb.from('alerts').select('*').eq('user_id',uid).order('created_at',{ascending:false}).limit(100),
     sb.from('travel_notices').select('*').eq('user_id',uid).order('date_from',{ascending:true}),
-    sb.from('daily_limits').select('*').eq('user_id',uid).eq('limit_date',iso(T)).maybeSingle()
+    sb.from('daily_limits').select('*').eq('user_id',uid).eq('limit_date',iso(T)).maybeSingle(),
+    sb.from('user_passkeys').select('id,label,created_at,last_used_at').eq('user_id',uid).order('created_at',{ascending:false})
   ]);
   if(profR.error||acctR.error)throw new Error((profR.error||acctR.error).message);
   const prof=profR.data||{};
@@ -156,6 +265,7 @@ async function loadUserData(authUser){
   });
   S.alerts=(alR.data||[]).map(a=>({id:a.id,t:new Date(a.created_at),title:a.title,body:a.body,read:!!a.is_read}));
   S.travel=(trvR.data||[]).map(t=>({id:t.id,dest:t.destination,range:t.range_label}));
+  S.passkeys=(pkR&&pkR.data||[]).map(k=>({id:k.id,label:k.label||'Biometric device',createdAt:new Date(k.created_at),lastUsed:k.last_used_at?new Date(k.last_used_at):null}));
   const lm=limR.data;
   S.sentToday=lm?Number(lm.send_used):0;
   S.lim=lm?{ach:Number(lm.ach_used),wire:Number(lm.wire_used),intl:Number(lm.intl_used)}:{ach:0,wire:0,intl:0};
@@ -454,11 +564,13 @@ Screens.alerts=()=>({title:'Notifications',parent:'home',tab:'home',html:`
   <div class="card">${S.alerts.map(a=>`<div class="item" style="align-items:flex-start">${a.read?'<span class="dot" style="background:transparent"></span>':'<span class="dot" style="margin-top:7px"></span>'}<span class="t"><b style="white-space:normal">${esc(a.title)}</b><small class="wrap">${esc(a.body)}</small><small>${dShort(a.t)}</small></span></div>`).join('')}</div>`});
 
 Screens.security=()=>{
-  const p=S.prefs;
+  const p=S.prefs,pks=S.passkeys||[];
   const row=(k,t,s)=>`<div class="setrow"><span class="t"><b>${t}</b><small class="wrap">${s}</small></span><button class="sw" role="switch" aria-checked="${p[k]}" aria-label="${t}" data-act="pref" data-a="${k}"></button></div>`;
   return{title:'Alerts & security',parent:'more',tab:'more',html:`
   <div class="sec" style="margin-top:6px"><h2>Sign-in</h2><div class="card">
-    <button class="item" data-act="chPw"><span class="t"><b>Change password</b><small>Use 8+ characters with a number</small></span>${ic('chev','chev sm')}</button></div></div>
+    <button class="item" data-act="setupBio"><span class="av br">${ic('face','sm')}</span><span class="t"><b>Face ID / Biometrics</b><small class="wrap">${pks.length?`Active on ${pks.length} ${pks.length===1?'device':'devices'} · Tap to add this device`:'Sign in faster using your phone\'s Face ID or fingerprint'}</small></span>${ic('chev','chev sm')}</button>
+    <button class="item" data-act="chPw"><span class="av br">${ic('lock','sm')}</span><span class="t"><b>Change password</b><small>Use 8+ characters with a number</small></span>${ic('chev','chev sm')}</button></div></div>
+  ${pks.length?`<div class="sec"><h2>Biometric devices</h2><div class="card">${pks.map(k=>`<div class="item"><span class="av br">${ic('face','sm')}</span><span class="t"><b>${esc(k.label)}</b><small>${k.lastUsed?'Last used '+dShort(k.lastUsed):'Added '+dShort(k.createdAt)}</small></span><button data-act="delBio" data-a="${esc(k.id)}" style="color:var(--bad);font-size:13px;font-weight:600">Remove</button></div>`).join('')}</div></div>`:''}
   <div class="sec"><h2>Alerts</h2><div class="card">
     ${row('lowbal','Low balance','Alert when Checking falls below '+fm(p.lowAmt))}${row('large','Large purchases','Alert for any transaction over '+fm(p.largeAmt))}${row('paper','Paperless statements','View statements in the app only')}</div></div>
   <div class="sec"><h2>Signed-in devices</h2><div class="card">
@@ -549,6 +661,7 @@ function showLogin(){
     <label class="f" for="p">Password</label><div class="pw"><input id="p" class="in" type="password" autocomplete="current-password"><button type="button" data-act="showPw" aria-label="Show password">${ic('eye','sm')}</button></div>
     <label class="chk"><input type="checkbox" id="rm" ${remembered?'checked':''}> Remember my username</label>
     <p class="err" id="err" role="alert"></p><button class="btn" id="lbtn" type="submit">Sign in</button></form>
+    ${webAuthnOk()?`<button class="btn ghost" id="biobtn" style="margin-top:10px" data-act="bioLogin">${ic('face','sm')} Sign in with Face ID / Biometrics</button>`:''}
     <div class="links"><button data-act="forgot">Forgot password?</button><button data-act="enroll">Enroll</button></div>
     ${isStandalone()?'':`<div class="inst-bar" id="instBar"><span class="av br">${ic('install','sm')}</span><span class="t"><b>Install Harborline app</b><small>Open directly from your home screen</small></span><button class="btn sm" data-act="installApp">Install</button></div>`}</div>`;
   $('#lf').addEventListener('submit',async e=>{e.preventDefault();
@@ -698,6 +811,42 @@ const ACT={
   outNow:()=>{signout()},
   stay:()=>{idleOpen=false;clearInterval(cd);closeSheet();bump()},
   showPw:(d,el)=>{const p=$('#p');p.type=p.type==='password'?'text':'password';el.innerHTML=ic(p.type==='password'?'eye':'eyeoff','sm')},
+  bioLogin:async()=>{
+    const b=$('#biobtn');
+    setErr('');
+    if(b){b.disabled=true;b.innerHTML=`${ic('face','sm')} Checking biometrics…`}
+    try{
+      await loginWithPasskey();
+    }catch(e){
+      if(b){b.disabled=false;b.innerHTML=`${ic('face','sm')} Sign in with Face ID / Biometrics`}
+      setErr(errMsg(e,'Biometric sign-in failed.'));
+    }
+  },
+  setupBio:async()=>{
+    openSheet(`<div class="center"><div class="okmark" style="background:var(--brand-soft);color:var(--brand)">${ic('face')}</div><h2 style="justify-content:center">Face ID &amp; Biometrics</h2><p class="hint" style="margin-top:8px;line-height:1.5">Use your device's Face ID, Touch ID, or fingerprint to sign in securely without typing your password. Your biometric data never leaves your phone.</p></div>
+      <div id="bioerr" class="err-box" role="alert" hidden></div>
+      <div class="btns"><button class="btn ghost" data-act="close">Not now</button><button class="btn" id="enBioBtn">Enable on this device</button></div>`);
+    $('#enBioBtn').onclick=async()=>{
+      const b=$('#enBioBtn'),er=$('#bioerr');
+      if(er){er.hidden=true;er.innerHTML=''}
+      b.disabled=true;b.textContent='Waiting for device…';
+      try{
+        await registerPasskey();
+        closeSheet();render();toast('Face ID / Biometrics enabled');
+      }catch(e){
+        b.disabled=false;b.textContent='Enable on this device';
+        const msg=errMsg(e,'Could not enable biometrics.');
+        if(er){er.innerHTML=`${ic('warn','sm')}<span>${esc(msg)}</span>`;er.hidden=false}
+      }
+    };
+  },
+  delBio:async d=>{
+    const {error}=await sb.from('user_passkeys').delete().eq('id',d.a).eq('user_id',S.uid);
+    if(error){toast(errMsg(error,'Could not remove biometric device.'));return}
+    await loadUserData();
+    if(!S.passkeys.length){try{localStorage.removeItem('hl-bio-ready')}catch(e){}}
+    render();toast('Biometric device removed');
+  },
   forgot:()=>{openSheet(`${sh('Reset password')}<p class="hint" style="text-align:left">Enter your username or email and we'll send a reset link.</p><label class="f" for="fu">Username or email</label><input id="fu" class="in" autocapitalize="none"><p class="err" id="err"></p><button class="btn" id="fbtn" data-act="doForgot">Send reset link</button>`)},
   doForgot:async()=>{
     const u=$('#fu').value.trim();if(!u){setErr('Enter your username or email.');return}
