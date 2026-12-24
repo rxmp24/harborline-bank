@@ -730,9 +730,15 @@ Screens.more=()=>{
   <p class="note center">Harborline Bank · Online &amp; Mobile Banking</p>`};
 };
 
-Screens.alerts=()=>({title:'Notifications',parent:'home',tab:'home',html:`
+Screens.alerts=()=>{
+  const isLong=b=>String(b||'').length>140||String(b||'').includes('\n');
+  return{title:'Notifications',parent:'home',tab:'home',html:`
   <div class="sech"><span>${unread()} unread</span>${unread()?`<button data-act="readAll">Mark all read</button>`:''}</div>
-  <div class="card">${S.alerts.length?S.alerts.map(a=>`<div class="item" style="align-items:flex-start">${a.read?'<span class="dot" style="background:transparent"></span>':'<span class="dot" style="margin-top:7px"></span>'}<span class="t"><b style="white-space:normal">${esc(a.title)}</b><small class="wrap">${esc(a.body)}</small><small>${dShort(a.t)}</small></span></div>`).join(''):`<div class="item"><span class="t"><b>No notifications yet</b><small class="wrap">Account alerts and transfer notices will appear here.</small></span></div>`}</div>`});
+  <div class="card">${S.alerts.length?S.alerts.map(a=>{
+    const long=isLong(a.body);
+    return `<button type="button" class="item alert-item" style="align-items:flex-start" data-act="openAlert" data-a="${esc(a.id)}">${a.read?'<span class="dot" style="background:transparent"></span>':'<span class="dot" style="margin-top:7px"></span>'}<span class="t"><b style="white-space:normal">${esc(a.title)}</b><small class="${long?'wrap alert-preview':'wrap'}">${esc(a.body)}</small>${long?'<span class="alert-more">Read more</span>':''}<small style="margin-top:4px">${dShort(a.t)}</small></span></button>`;
+  }).join(''):`<div class="item"><span class="t"><b>No notifications yet</b><small class="wrap">Account alerts and transfer notices will appear here.</small></span></div>`}</div>`};
+};
 
 Screens.security=()=>{
   const p=S.prefs,pks=S.passkeys||[];
@@ -1072,6 +1078,16 @@ const ACT={
       const {error}=await sb.from('alerts').update({is_read:true}).eq('user_id',S.uid).eq('is_read',false);
       if(error){S.alerts.forEach((a,i)=>a.read=prev[i]);render();toast(errMsg(error,'Could not mark alerts as read.'))}
     }
+  },
+  openAlert:d=>{
+    const a=S.alerts.find(x=>String(x.id)===String(d.a));
+    if(!a)return;
+    const when=a.t.toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
+    openSheet(`
+      ${sh(esc(a.title))}
+      <p class="alert-full-meta">${esc(when)}</p>
+      <div class="alert-full-body">${esc(a.body)}</div>
+      <div class="btns"><button type="button" class="btn" data-act="close">Done</button></div>`);
   },
   ctab:d=>{S.cardTab=d.a;render()},
   cardAuth:d=>{
